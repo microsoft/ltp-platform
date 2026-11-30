@@ -115,6 +115,12 @@ jobs:
         run: |
           docker login ghcr.io -u ${{ github.actor }} -p ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Start isolated CI Docker daemon
+        id: docker
+        if: steps.check.outputs.has_changed == 'true'
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/build/ci_docker.sh" start
+
       - name: Build Images of Changed Services
         if: steps.check.outputs.has_changed == 'true'
         shell: bash
@@ -229,6 +235,12 @@ jobs:
           $GITHUB_WORKSPACE/paictl.py service start -n $services_to_deploy < cluster_id
           kubectl get pod
           kubectl get service
+
+      - name: Clean up CI Docker images and build cache
+        if: always() && steps.docker.outcome != '' && steps.docker.outcome != 'skipped'
+        timeout-minutes: 5
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/build/ci_docker.sh" cleanup
 
   test:
     name: Test rest-server

@@ -84,6 +84,12 @@ jobs:
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
+      - name: Start isolated CI Docker daemon
+        id: docker
+        if: steps.all.outputs.services != ''
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/build/ci_docker.sh" start
+
       - name: Build Images of Services
         if: steps.all.outputs.services != ''
         run: |
@@ -121,3 +127,9 @@ jobs:
           else
             echo "All services built successfully"
           fi
+
+      - name: Clean up CI Docker images and build cache
+        if: always() && steps.docker.outcome != '' && steps.docker.outcome != 'skipped'
+        timeout-minutes: 5
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/build/ci_docker.sh" cleanup
