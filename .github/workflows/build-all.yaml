@@ -131,6 +131,6 @@ jobs:
 
       - name: Clean up CI Docker images and build cache
         if: always() && steps.docker.outcome != '' && steps.docker.outcome != 'skipped'
-        timeout-minutes: 5
+        timeout-minutes: 10
         shell: bash
         run: bash "$GITHUB_WORKSPACE/build/ci_docker.sh" cleanup
