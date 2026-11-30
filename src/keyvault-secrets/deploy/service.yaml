@@ -1,0 +1,14 @@
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+cluster-type:
+  - k8s
+template-list:
+  - values.yaml
+  - secrets.yaml
+  - start.sh
+  - stop.sh
+start-script: start.sh
+stop-script: stop.sh
+refresh-script: refresh.sh
+delete-script: delete.sh

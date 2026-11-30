@@ -1,0 +1,17 @@
+#!/bin/bash
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+set -euo pipefail
+{% if cluster_cfg['keyvault-secrets']['configured'] %}
+cd "$(dirname "$0")"
+command -v helm >/dev/null || { echo "Install Helm 3 before starting keyvault-secrets." >&2; exit 1; }
+helm upgrade --install ltp-secrets external-secrets \
+  --repo https://charts.external-secrets.io \
+  --version "{{ cluster_cfg['keyvault-secrets']['chart-version'] }}" \
+  --namespace ltp-secrets-system --create-namespace \
+  --values values.yaml --wait --atomic --timeout 300s
+kubectl wait --for=condition=Established --timeout=120s \
+  crd/secretstores.external-secrets.io crd/externalsecrets.external-secrets.io
+kubectl apply -f secrets.yaml
+{% endif %}

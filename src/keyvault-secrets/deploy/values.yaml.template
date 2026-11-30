@@ -1,0 +1,42 @@
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+fullnameOverride: ltp-secrets
+controllerClass: ltp-secrets
+leaderElectionID: ltp-secrets-controller
+scopedNamespace: default
+scopedRBAC: true
+processClusterStore: false
+processClusterExternalSecret: false
+processPushSecret: false
+processClusterPushSecret: false
+processClusterGenerator: false
+installCRDs: true
+crds:
+  annotations:
+    helm.sh/resource-policy: keep
+  createClusterSecretStore: false
+  createClusterExternalSecret: false
+  createPushSecret: false
+  createClusterPushSecret: false
+  createClusterGenerator: false
+  conversion:
+    enabled: false
+webhook:
+  create: false
+certController:
+  create: false
+rbac:
+  serviceAccountTokenCreate: false
+  servicebindings:
+    create: false
+  aggregateToView: false
+  aggregateToEdit: false
+  aggregateToAdmin: false
+serviceAccount:
+  name: ltp-secrets-reader
+  annotations:
+    azure.workload.identity/client-id: {{ cluster_cfg['keyvault-secrets']['managed-identity-client-id'] | tojson }}
+    azure.workload.identity/tenant-id: {{ cluster_cfg['keyvault-secrets']['tenant-id'] | tojson }}
+podLabels:
+  azure.workload.identity/use: "true"
