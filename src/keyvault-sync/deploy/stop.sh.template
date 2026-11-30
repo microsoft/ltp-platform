@@ -1,0 +1,8 @@
+#!/bin/bash
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+set -euo pipefail
+{% if cluster_cfg['keyvault-sync']['configured'] %}
+kubectl --namespace service-secrets delete deployment service-secrets --ignore-not-found --wait=true
+{% endif %}

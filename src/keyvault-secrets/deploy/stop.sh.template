@@ -1,9 +1,0 @@
-#!/bin/bash
-# Copyright (c) Microsoft Corporation.
-# Licensed under the MIT License.
-
-set -euo pipefail
-{% if cluster_cfg['keyvault-secrets']['configured'] %}
-command -v helm >/dev/null || { echo "Install Helm 3 before stopping keyvault-secrets." >&2; exit 1; }
-helm uninstall ltp-secrets --namespace ltp-secrets-system --ignore-not-found
-{% endif %}

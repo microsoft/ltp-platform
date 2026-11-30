@@ -4,7 +4,8 @@
 cluster-type:
   - k8s
 template-list:
-  - values.yaml
+  - rbac.yaml
+  - controller.yaml
   - secrets.yaml
   - start.sh
   - stop.sh

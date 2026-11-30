@@ -1,0 +1,72 @@
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+{% if cluster_cfg['keyvault-sync']['configured'] %}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: service-secrets
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: service-secrets
+  namespace: service-secrets
+  annotations:
+    azure.workload.identity/client-id: {{ cluster_cfg['keyvault-sync']['managed-identity-client-id'] | tojson }}
+    azure.workload.identity/tenant-id: {{ cluster_cfg['keyvault-sync']['tenant-id'] | tojson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: service-secrets
+  namespace: default
+rules:
+  - apiGroups: [external-secrets.io]
+    resources: [secretstores, externalsecrets, secretstores/status, externalsecrets/status]
+    verbs: [get, list, watch, update, patch]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: service-secrets
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: service-secrets
+subjects:
+  - kind: ServiceAccount
+    name: service-secrets
+    namespace: service-secrets
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: service-secrets
+  namespace: service-secrets
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: service-secrets
+  namespace: service-secrets
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: service-secrets
+subjects:
+  - kind: ServiceAccount
+    name: service-secrets
+    namespace: service-secrets
+{% endif %}

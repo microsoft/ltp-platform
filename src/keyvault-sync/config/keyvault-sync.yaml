@@ -3,9 +3,8 @@
 
 service_type: common
 configured: false
-cluster-name: ""
 tenant-id: ""
 managed-identity-client-id: ""
 vault-url: ""
-chart-version: "2.15.0"
+eso-version: "2.15.0"
 secrets: {}

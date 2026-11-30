@@ -1,0 +1,27 @@
+#!/bin/bash
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+set -euo pipefail
+{% if cluster_cfg['keyvault-sync']['configured'] %}
+cd "$(dirname "$0")"
+if ! kubectl wait --for=condition=Established --timeout=120s \
+  crd/secretstores.external-secrets.io crd/externalsecrets.external-secrets.io; then
+  echo "ESO CRD preflight failed. Prepare the CRDs as described in src/keyvault-sync/config/keyvault-sync.md." >&2
+  exit 1
+fi
+for crd in secretstores.external-secrets.io externalsecrets.external-secrets.io; do
+  if ! served="$(kubectl get crd "$crd" -o 'jsonpath={.spec.versions[?(@.name=="v1")].served}')"; then
+    echo "Cannot inspect CRD $crd. See src/keyvault-sync/config/keyvault-sync.md." >&2
+    exit 1
+  fi
+  if [[ "$served" != "true" ]]; then
+    echo "CRD $crd must serve v1. Prepare compatible CRDs as described in src/keyvault-sync/config/keyvault-sync.md." >&2
+    exit 1
+  fi
+done
+kubectl apply -f rbac.yaml
+kubectl apply -f controller.yaml
+kubectl --namespace service-secrets rollout status deployment/service-secrets --timeout=300s
+kubectl apply -f secrets.yaml
+{% endif %}

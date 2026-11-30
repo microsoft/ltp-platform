@@ -1,0 +1,67 @@
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+{% if cluster_cfg['keyvault-sync']['configured'] %}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-secrets
+  namespace: service-secrets
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: service-secrets
+  template:
+    metadata:
+      labels:
+        app: service-secrets
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: service-secrets
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: service-secrets
+          image: ghcr.io/external-secrets/external-secrets:v{{ cluster_cfg['keyvault-sync']['eso-version'] }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - --namespace=default
+            - --controller-class=service-secrets
+            - --enable-leader-election=true
+            - --leader-election-id=service-secrets
+            - --enable-cluster-store-reconciler=false
+            - --enable-cluster-external-secret-reconciler=false
+            - --enable-cluster-push-secret-reconciler=false
+            - --enable-push-secret-reconciler=false
+            - --enable-generator-state=false
+            - --metrics-addr=127.0.0.1:8080
+            - --live-addr=:8082
+          ports:
+            - name: health
+              containerPort: 8082
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+{% endif %}
