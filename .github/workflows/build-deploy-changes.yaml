@@ -125,6 +125,7 @@ jobs:
         if: steps.check.outputs.has_changed == 'true'
         shell: bash
         run: |
+          export DOCKER_HOST="${CI_DOCKER_HOST:?}"
           changed_services="${{ steps.changes.outputs.folders }}"
           echo "Building: $changed_services"
           if [[ "$changed_services" == *"alert-manager"* ]]; then
@@ -152,6 +153,7 @@ jobs:
         if: steps.check.outputs.has_changed == 'true' && github.event.inputs.deploy == 'true'
         shell: bash
         run: |
+          export DOCKER_HOST="${CI_DOCKER_HOST:?}"
           changed_services="${{ steps.changes.outputs.folders }}"
           echo "Pushing: $changed_services"
           if [[ "$changed_services" == *"alert-manager"* ]]; then
@@ -177,6 +179,7 @@ jobs:
         if: steps.check.outputs.has_changed == 'true' && github.event.inputs.deploy == 'true'
         shell: bash
         run: |
+          export DOCKER_HOST="${CI_DOCKER_HOST:?}"
           changed_services="${{ steps.changes.outputs.folders }}"
           echo "Pushing: $changed_services"
           # check whether alert-manager is in the changed services

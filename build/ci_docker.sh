@@ -50,7 +50,7 @@ start() {
     local attempt
     for attempt in {1..60}; do
         if docker --host "$ENDPOINT" info >/dev/null 2>&1; then
-            printf 'DOCKER_HOST=%s\nDOCKER_BUILDKIT=1\n' "$ENDPOINT" >> "$GITHUB_ENV"
+            printf 'CI_DOCKER_HOST=%s\nDOCKER_BUILDKIT=1\n' "$ENDPOINT" >> "$GITHUB_ENV"
             return 0
         fi
         sleep 2

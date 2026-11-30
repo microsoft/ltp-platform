@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import unittest
 
+import yaml
+
 
 SCRIPT = Path(__file__).with_name("ci_docker.sh")
 NAME = "ltp-ci-123-2-build"
@@ -24,15 +26,21 @@ import sys
 path = Path(os.environ["DOCKER_TEST_STATE"])
 state = json.loads(path.read_text())
 args = sys.argv[1:]
-state["calls"].append(args)
-host = args[1]
-args = args[2:]
+if args[0] == "--host":
+    host = args[1]
+    args = args[2:]
+else:
+    host = os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock")
+state["calls"].append(["--host", host] + args)
 result = 0
 output = ""
 
 if args[0] == "info":
     if host.startswith("tcp:") and state.get("readiness_failures", 0):
         state["readiness_failures"] -= 1
+        result = 1
+elif args[0] == "exec":
+    if host != "unix:///var/run/docker.sock" or args[1] != "runner-id":
         result = 1
 elif args[:2] == ["container", "inspect"]:
     name = args[2]
@@ -131,10 +139,61 @@ class CiDockerTest(unittest.TestCase):
         self.assertEqual(state["volumes"], {VOLUME: NAME})
         self.assertEqual(
             self.env_path.read_text(),
-            "DOCKER_HOST=" + ENDPOINT + "\nDOCKER_BUILDKIT=1\n",
+            "CI_DOCKER_HOST=" + ENDPOINT + "\nDOCKER_BUILDKIT=1\n",
         )
         probes = [call for call in state["calls"] if call[:3] == ["--host", ENDPOINT, "info"]]
         self.assertEqual(len(probes), 2)
+
+    def test_exported_endpoint_does_not_redirect_runner_docker_exec(self):
+        result = self.run_script("start")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        runner_env = dict(self.env)
+        runner_env.pop("DOCKER_HOST", None)
+        runner_env.update(
+            line.split("=", 1) for line in self.env_path.read_text().splitlines()
+        )
+
+        result = subprocess.run(
+            ["docker", "exec", "runner-id", "true"],
+            env=runner_env, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(
+            result.returncode, 0, "Runner docker exec must use the host daemon",
+        )
+        self.assertEqual(self.load_state()["calls"][-1][:2], ["--host", HOST])
+
+        result = subprocess.run(
+            ["bash", "-c", 'export DOCKER_HOST="${CI_DOCKER_HOST:?}"; docker info'],
+            env=runner_env, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.load_state()["calls"][-1][:2], ["--host", ENDPOINT])
+        self.assertNotIn("DOCKER_HOST", runner_env)
+
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "cleanup"],
+            env=runner_env, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.load_state()["containers"], {})
+        self.assertEqual(self.load_state()["volumes"], {})
+
+    def test_workflows_scope_docker_host_to_build_and_push_shells(self):
+        workflows = SCRIPT.parent.parent / ".github" / "workflows"
+        for name in ("build-all.yaml", "build-deploy-changes.yaml"):
+            with self.subTest(workflow=name):
+                workflow = yaml.safe_load((workflows / name).read_text())
+                job = workflow["jobs"]["build"]
+                self.assertNotIn("DOCKER_HOST", workflow.get("env", {}))
+                self.assertNotIn("DOCKER_HOST", job.get("env", {}))
+                for step in job["steps"]:
+                    self.assertNotIn("DOCKER_HOST", step.get("env", {}))
+                    run = step.get("run", "")
+                    export = 'export DOCKER_HOST="${CI_DOCKER_HOST:?}"'
+                    if "pai_build.py build" in run or "pai_build.py push" in run:
+                        self.assertTrue(run.lstrip().startswith(export), step["name"])
+                    else:
+                        self.assertNotIn(export, run, step["name"])
 
     def test_cleanup_removes_only_owned_resources_using_host_daemon(self):
         self.save_state({

@@ -93,6 +93,7 @@ jobs:
       - name: Build Images of Services
         if: steps.all.outputs.services != ''
         run: |
+          export DOCKER_HOST="${CI_DOCKER_HOST:?}"
           all_services="${{ steps.all.outputs.services }}"
           echo "Building: $all_services"
           echo "--------------------------------"
