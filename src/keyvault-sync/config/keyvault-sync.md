@@ -4,8 +4,9 @@ This optional service installs External Secrets Operator (ESO) and generates
 reference-only SecretStore/ExternalSecret manifests. It is **disabled by default**.
 The Kubernetes SecretStore is named `service-secret-store`, independently of the
 Azure Vault's name.
-Existing services, credentials, SSH authentication and deployment ordering are
-unchanged. No service is automatically migrated in this change.
+Existing services, credentials and SSH authentication are unchanged. Services
+that explicitly declare Secret requirements gain a startup/refresh dependency
+gate; no existing business service is opted in or migrated in this change.
 
 ## Configuration
 
@@ -17,6 +18,7 @@ keyvault-sync:
   tenant-id: "<tenant GUID>"
   managed-identity-client-id: "<deployment-reader MI client GUID>"
   vault-url: https://<deployment-vault>.vault.azure.net/
+  sync-timeout-seconds: 300
   # Optional references; omit until a consumer is ready.
   secrets:
     example-service-secrets:
@@ -42,6 +44,7 @@ Do not target an existing Secret until its consumer's migration is approved.
 ## Prerequisites and operation
 
 - kubectl on the deployment machine; Kubernetes RBAC enabled. Helm is not required.
+- Python 3 and PyYAML on the deployment machine, as required by paictl.
 - Cluster OIDC issuer and Workload Identity webhook enabled.
 - Assign the configured MI a federated credential with the cluster issuer,
   audience `api://AzureADTokenExchange` and subject
@@ -80,6 +83,8 @@ explicitly start `keyvault-sync`. Using only kubectl and local manifests, startu
 1. Checks that both CRDs are Established and serve API version `v1`.
 2. Applies the namespace, service account, namespaced RBAC and controller.
 3. Waits for the controller Deployment rollout, then applies the references.
+4. Waits for the SecretStore to be Ready, requests a fresh synchronization of
+   every configured ExternalSecret, and waits for successful acknowledgement.
 
 Any failed step stops deployment before subsequent steps. Missing/unreadable,
 unready or non-v1 CRDs stop startup with a pointer to these preparation steps;
@@ -98,10 +103,10 @@ permissions are not granted, and no ClusterRole or RBAC aggregation is installed
 Business Pods are not granted the reader's Workload Identity.
 Only deployment administrators should be able to modify these resources.
 
-Refresh repeats the preflight and reapplies service manifests and configured
-references, not CRDs. ESO polls every five
-minutes. This change does not wait for Secret synchronization or restart consumers;
-those lifecycle gates and per-service migrations follow in separate PRs.
+Refresh repeats the preflight, reapplies service manifests and references (not
+CRDs), and waits for fresh synchronization. Between deployments ESO polls every
+five minutes. This change does not introduce automatic consumer restarts;
+per-service credential migration and reload/restart handling follow separately.
 Removing a reference from configuration does not delete the previous resource.
 Stop/delete remove only the controller Deployment. CRDs, namespace, service
 account, RBAC, reference objects, synchronized Secrets and Vault objects are
@@ -110,6 +115,61 @@ it disabled.
 
 Leaving this service unconfigured makes all four lifecycle scripts no-ops; it
 does not require kubectl, Kubernetes access or Azure credentials.
+
+### Synchronization readiness and service dependencies
+
+`sync-timeout-seconds` is a positive integer, defaulting to `300`. It bounds the
+whole synchronization barrier, including status requests; it is separate from
+CRD and controller rollout timeouts. Kubectl errors and timeout failures abort
+the operation without printing provider responses or Secret values. Existing
+paictl start retries still apply to failed lifecycle scripts.
+
+An old `Ready=True` or an existing Kubernetes Secret is not sufficient. The
+barrier adds a unique `force-sync` annotation to each ExternalSecret, captures
+the annotation response's status, then requires Ready, a new synchronization
+version and a recorded refresh time for the same object and generation. Refresh
+timestamps can be identical within one second; the version acknowledgement,
+not a timestamp difference, proves completion of the new request. Replacement,
+concurrent spec changes or another force-sync request abort the wait. The
+version-generation check follows the pinned ESO v2.15.0 status format and must
+be reviewed when upgrading ESO. Only SecretStore/ExternalSecret resources are
+queried; Kubernetes Secret objects and their values are never fetched.
+
+When migrating a consumer, declare the Kubernetes Secret names it requires in
+that service's `deploy/service.yaml`:
+
+```yaml
+required-secrets:
+  - example-service-secrets
+```
+
+These are local Kubernetes names, not Azure Secret names. With `keyvault-sync`
+enabled, each name must exist in its configured `secrets` mapping. Both start
+and refresh bootstrap `keyvault-sync` before rendering or executing the consumer,
+even when only that consumer was selected. Successful bootstrap is reused within
+the command, followed by a readiness check for that consumer's declared subset.
+The initial controller start/refresh waits for **all configured references**;
+any failed reference therefore blocks bootstrap. Failed dependency gates never
+render or execute the affected consumer.
+
+Disabled synchronization or an absent/empty `required-secrets` list preserves
+the previous service lifecycle. No existing business service declares this field
+yet. Azure/AKS/MI provisioning and live deployment remain operator preparation
+steps, not actions performed by these lifecycle helpers.
+
+### Service updater
+
+`tools/updatePaiService.py` first invokes `paictl.py service start -n keyvault-sync`
+before any selected Cilium, cluster-configuration or device-plugin operation,
+and before ordinary business-service stops. Failed synchronization preparation
+aborts the update. The controller is excluded from the ordinary stop list.
+The updater remains a command orchestrator and reuses the paictl barrier instead
+of fetching Secret values or implementing another readiness check.
+
+Preparation participates in durable progress and legacy-journal migration;
+completed preparation is not repeated on resume. Set the updater's `--timeout`
+to allow the intended combined startup/synchronization budget, not just this
+component's `sync-timeout-seconds`. See [updater operation and recovery](../../../tools/README.md).
 
 ## Bundled CRD source
 

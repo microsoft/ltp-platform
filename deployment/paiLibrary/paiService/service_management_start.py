@@ -24,6 +24,7 @@ import logging.config
 from . import service_template_generate
 from . import service_template_clean
 from . import service_management_configuration
+from . import service_secret
 #
 from ..common import directory_handler
 from ..common import file_handler
@@ -88,6 +89,8 @@ class serivce_management_start:
         while True:
 
             try:
+                service_secret.ensure_service_secrets(
+                    self.cluster_object_model, serv, service_conf, self.start)
                 self.logger.info("-----------------------------------------------------------")
                 self.logger.info("Begin to generate service {0}'s template file".format(serv))
                 service_template_generater = service_template_generate.service_template_generate(self.cluster_object_model, serv, service_conf)
@@ -103,6 +106,10 @@ class serivce_management_start:
                 self.logger.info("Successfully start {0}".format(serv))
                 self.logger.info("-----------------------------------------------------------")
                 break
+
+            except service_secret.SecretSyncError as error:
+                self.logger.error("%s", error)
+                sys.exit(1)
 
             except subprocess.CalledProcessError:
                 self.logger.error("Failed to start service {0}".format(serv))

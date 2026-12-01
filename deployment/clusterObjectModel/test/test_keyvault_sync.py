@@ -2,17 +2,22 @@
 # Licensed under the MIT License.
 
 import copy
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import yaml
 
 from ..cluster_object_model import cluster_object_model
 from ...paiLibrary.paiService.service_template_generate import service_template_generate
+from ...paiLibrary.paiService import service_secret
+from ...paiLibrary.paiService import service_management_start, service_management_refresh
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -25,6 +30,7 @@ START_COMMANDS = [
     'apply -f controller.yaml',
     '--namespace service-secrets rollout status deployment/service-secrets --timeout=300s',
     'apply -f secrets.yaml',
+    'python3 ../../../deployment/paiLibrary/paiService/service_secret.py --manifest secrets.yaml --timeout 300',
 ]
 
 
@@ -54,11 +60,14 @@ class TestKeyvaultSyncFoundation(unittest.TestCase):
                    'cluster': {'common': {'cluster-type': 'k8s', 'k8s-rbac': 'true'}}}
         self.assertEqual(parser.validation_post(cluster), (True, None))
         service = yaml.safe_load((SERVICE / 'deploy/service.yaml').read_text())
-        shutil.copytree(SERVICE, self.root / 'keyvault-sync')
+        shutil.copytree(SERVICE, self.root / 'src/keyvault-sync')
+        helper = self.root / 'deployment/paiLibrary/paiService/service_secret.py'
+        helper.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / 'deployment/paiLibrary/paiService/service_secret.py', helper)
         generator = service_template_generate(cluster, 'keyvault-sync', service)
-        generator.src_path = str(self.root)
+        generator.src_path = str(self.root / 'src')
         generator.run()
-        return self.root / 'keyvault-sync/deploy'
+        return self.root / 'src/keyvault-sync/deploy'
 
     def tools(self):
         directory = self.root / 'bin'
@@ -74,6 +83,12 @@ class TestKeyvaultSyncFoundation(unittest.TestCase):
                           '  else printf true; fi\n'
                           'fi\n')
         script.chmod(0o700)
+        python = directory / 'python3'
+        python.write_text('#!/bin/sh\n'
+                          '[ -f "$1" ] || exit 2\n'
+                          'printf "%s\\n" "python3 $*" >> "$TOOL_LOG"\n'
+                          'exit "${FAIL_SYNC:-0}"\n')
+        python.chmod(0o700)
         return log, dict(os.environ, PATH=str(directory) + os.pathsep + os.defpath, TOOL_LOG=str(log))
 
     def test_existing_configuration_discovers_disabled_service_without_new_requirements(self):
@@ -102,6 +117,8 @@ class TestKeyvaultSyncFoundation(unittest.TestCase):
                 ('tenant-id', 'not-a-guid'), ('managed-identity-client-id', ''),
                 ('vault-url', 'http://example.vault.azure.net/'), ('vault-url', ''),
                 ('eso-version', 'latest'), ('eso-version', '2.15.0;command'), ('eso-version', '2.16.0'),
+                ('sync-timeout-seconds', 0), ('sync-timeout-seconds', -1),
+                ('sync-timeout-seconds', True), ('sync-timeout-seconds', '300'),
                 ('client-secret', 'synthetic-do-not-echo'),
                 ('secrets', {'example': {'api_key': 'synthetic-do-not-echo'}}),
                 ('secrets', {'example': {'api_key': {'secret-name': '../invalid'}}}),
@@ -215,7 +232,7 @@ class TestKeyvaultSyncFoundation(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 calls = log.read_text().splitlines()
                 self.assertEqual(calls, START_COMMANDS[:index + 1])
-                self.assertNotIn('apply -f secrets.yaml', calls)
+                self.assertNotIn(START_COMMANDS[-1], calls)
                 if index < 3:
                     self.assertIn('src/keyvault-sync/config/keyvault-sync.md', result.stderr)
 
@@ -233,6 +250,18 @@ class TestKeyvaultSyncFoundation(unittest.TestCase):
                     self.assertEqual(log.read_text().splitlines(), START_COMMANDS[:index + 2])
                     self.assertIn(crd + ' must serve v1', result.stderr)
 
+    def test_synchronization_failure_fails_start_and_refresh(self):
+        deploy = self.render(self.config)
+        log, environment = self.tools()
+        for action in ('start', 'refresh'):
+            with self.subTest(action=action):
+                log.unlink(missing_ok=True)
+                result = subprocess.run(['bash', str(deploy / (action + '.sh'))],
+                                        env=dict(environment, FAIL_SYNC='1'),
+                                        capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(log.read_text().splitlines(), START_COMMANDS)
+
     def test_stop_and_delete_only_remove_the_controller(self):
         deploy = self.render(self.config)
         log, environment = self.tools()
@@ -243,3 +272,239 @@ class TestKeyvaultSyncFoundation(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(log.read_text().splitlines(), [
             '--namespace service-secrets delete deployment service-secrets --ignore-not-found --wait=true'] * 2)
+
+
+class TestServiceSecretReadiness(unittest.TestCase):
+    def setUp(self):
+        self.store = {'kind': 'SecretStore', 'metadata': {'name': 'service-secret-store', 'namespace': 'default'}}
+        self.external = {'kind': 'ExternalSecret', 'metadata': {
+            'name': 'example-service-secrets', 'namespace': 'default', 'uid': 'fixture-uid',
+            'generation': 2, 'annotations': {}}}
+        self.clock = 0
+        monotonic = mock.patch.object(service_secret.time, 'monotonic', side_effect=lambda: self.clock)
+        sleep = mock.patch.object(service_secret.time, 'sleep', side_effect=self.advance)
+        monotonic.start()
+        sleep.start()
+        self.addCleanup(monotonic.stop)
+        self.addCleanup(sleep.stop)
+
+    def advance(self, seconds):
+        self.clock += seconds
+
+    def ready(self, resource, version='2-old', refresh='old'):
+        result = copy.deepcopy(resource)
+        result['status'] = {'conditions': [{'type': 'Ready', 'status': 'True'}],
+                            'syncedResourceVersion': version, 'refreshTime': refresh}
+        return result
+
+    def test_stale_ready_waits_for_annotation_acknowledgement_and_all_references(self):
+        second = copy.deepcopy(self.external)
+        second['metadata']['name'] = 'another-service-secrets'
+        reads = {}
+        acknowledged = {}
+
+        def kubectl(resource, operation, deadline, extra=()):
+            if resource['kind'] == 'SecretStore':
+                return self.ready(resource)
+            name = resource['metadata']['name']
+            if operation == 'annotate':
+                obj = self.ready(resource)
+                obj['metadata']['annotations']['force-sync'] = extra[0].split('=', 1)[1]
+                acknowledged[name] = obj
+                return copy.deepcopy(obj)
+            reads[name] = reads.get(name, 0) + 1
+            obj = copy.deepcopy(acknowledged[name])
+            if reads[name] > (2 if name == second['metadata']['name'] else 1):
+                obj['status'].update(syncedResourceVersion='2-new', refreshTime='new')
+            return obj
+
+        with mock.patch.object(service_secret, '_kubectl', side_effect=kubectl):
+            service_secret.wait_for_resources([self.store, self.external, second], timeout=10)
+        self.assertEqual(reads, {self.external['metadata']['name']: 2, second['metadata']['name']: 3})
+
+    def test_old_ready_never_satisfies_a_new_sync(self):
+        current = self.ready(self.external)
+
+        def kubectl(resource, operation, deadline, extra=()):
+            if operation == 'annotate':
+                current['metadata']['annotations']['force-sync'] = extra[0].split('=', 1)[1]
+            return copy.deepcopy(current)
+
+        with mock.patch.object(service_secret, '_kubectl', side_effect=kubectl):
+            with self.assertRaisesRegex(service_secret.SecretSyncError, 'Timed out.*example-service-secrets'):
+                service_secret.wait_for_resources([self.external], timeout=3)
+
+    def test_unready_store_and_previous_generation_block_without_reading_secrets(self):
+        for resource, response in ((self.store, dict(self.store, status={})),
+                                   (self.external, self.ready(self.external, version='1-old'))):
+            with self.subTest(kind=resource['kind']):
+                self.clock = 0
+                with mock.patch.object(service_secret, '_kubectl', return_value=response):
+                    with self.assertRaises(service_secret.SecretSyncError):
+                        service_secret.wait_for_resources([resource], timeout=3, force_sync=False)
+        with mock.patch.object(service_secret, '_kubectl') as kubectl:
+            with self.assertRaisesRegex(service_secret.SecretSyncError, 'Only SecretStore and ExternalSecret'):
+                service_secret.wait_for_resources([{'kind': 'Secret'}])
+            kubectl.assert_not_called()
+
+    def test_replaced_or_changed_resource_aborts_the_wait(self):
+        for field in ('uid', 'generation', 'annotations'):
+            with self.subTest(field=field):
+                current = self.ready(self.external)
+
+                def kubectl(resource, operation, deadline, extra=()):
+                    if operation == 'annotate':
+                        current['metadata']['annotations']['force-sync'] = extra[0].split('=', 1)[1]
+                        return copy.deepcopy(current)
+                    current['metadata'][field] = {'force-sync': 'another-request'} if field == 'annotations' else 'changed'
+                    return current
+
+                with mock.patch.object(service_secret, '_kubectl', side_effect=kubectl):
+                    with self.assertRaisesRegex(service_secret.SecretSyncError, 'Resource changed'):
+                        service_secret.wait_for_resources([self.external], timeout=3)
+
+    def test_kubectl_queries_only_eso_resources_and_redacts_failure_output(self):
+        failure = subprocess.CompletedProcess([], 1, 'synthetic-secret-value', 'synthetic-secret-value')
+        with mock.patch.object(service_secret.subprocess, 'run', return_value=failure) as run:
+            with self.assertRaises(service_secret.SecretSyncError) as error:
+                service_secret.wait_for_resources([self.store], timeout=3)
+        command = run.call_args.args[0]
+        self.assertIn('secretstores.external-secrets.io', command)
+        self.assertNotIn('synthetic-secret-value', str(error.exception))
+        self.assertLessEqual(run.call_args.kwargs['timeout'], 3)
+
+    def test_cli_propagates_sync_failure_without_dumping_manifest_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / 'references.yaml'
+            manifest.write_text(yaml.safe_dump(self.external))
+            with mock.patch.object(service_secret, 'wait_for_resources', side_effect=service_secret.SecretSyncError('sync failed')):
+                with mock.patch.object(service_secret.sys, 'stderr') as stderr:
+                    self.assertEqual(service_secret.main(['--manifest', str(manifest), '--timeout', '7']), 1)
+            self.assertIn(mock.call('sync failed'), stderr.write.call_args_list)
+
+    def test_real_cli_accepts_a_new_sync_with_the_same_second_refresh_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'references.yaml'
+            manifest.write_text(yaml.safe_dump_all([self.store, self.external]))
+            state = root / 'state.json'
+            state.write_text(json.dumps({'store': self.ready(self.store), 'external': self.ready(self.external)}))
+            kubectl = root / 'kubectl'
+            kubectl.write_text('#!' + sys.executable + '\n' + '''
+import copy, json, os, sys
+from pathlib import Path
+path = Path(os.environ['FAKE_ESO_STATE'])
+state = json.loads(path.read_text())
+args = sys.argv[1:]
+assert args[0].startswith('--request-timeout=')
+assert args[1:3] == ['--namespace', 'default']
+operation, kind, name = args[3:6]
+assert kind in ('secretstores.external-secrets.io', 'externalsecrets.external-secrets.io')
+key = 'store' if kind.startswith('secretstores.') else 'external'
+obj = state[key]
+if operation == 'annotate':
+    assert key == 'external'
+    obj['metadata']['annotations']['force-sync'] = args[6].split('=', 1)[1]
+    response = copy.deepcopy(obj)
+    obj['status']['syncedResourceVersion'] = '2-' + obj['metadata']['annotations']['force-sync']
+    path.write_text(json.dumps(state))
+else:
+    assert operation == 'get'
+    response = obj
+print(json.dumps(response))
+''')
+            kubectl.chmod(0o700)
+            result = subprocess.run([sys.executable, service_secret.__file__, '--manifest', str(manifest),
+                                     '--timeout', '3'], capture_output=True, text=True, timeout=10,
+                                    env=dict(os.environ, PATH=str(root) + os.pathsep + os.defpath,
+                                             FAKE_ESO_STATE=str(state)))
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class TestServiceSecretLifecycle(unittest.TestCase):
+    def setUp(self):
+        names = ('example-service-secrets', 'unrelated-service-secrets')
+        self.resources = [
+            {'kind': 'SecretStore', 'metadata': {'name': 'service-secret-store', 'namespace': 'default'}}
+        ] + [{'kind': 'ExternalSecret', 'metadata': {'name': name, 'namespace': 'default'}} for name in names]
+        self.config = {'keyvault-sync': {
+            'configured': True, 'sync-timeout-seconds': 7,
+            'secrets': {name: {'api_key': {'secret-name': 'secret-1'}} for name in names},
+            'secret-manifest': yaml.safe_dump_all(self.resources),
+        }}
+
+    def exercise(self, module, class_name, script_method, failure=False, configured=True, declared=True):
+        manager = getattr(module, class_name).__new__(getattr(module, class_name))
+        manager.cluster_object_model = copy.deepcopy(self.config)
+        manager.cluster_object_model['keyvault-sync']['configured'] = configured
+        manager.service_list = ['consumer']
+        manager.done_dict = {}
+        manager.retry_times = 1
+        manager.label_map = {}
+        manager.logger = mock.Mock()
+        events = []
+        setattr(manager, script_method, lambda config, name, *args: events.append(('script', name)))
+        requirements = {'required-secrets': ['example-service-secrets']} if declared else {}
+
+        def metadata(path):
+            return requirements if path.split('/')[1] == 'consumer' else {}
+
+        def wait(resources, **kwargs):
+            events.append(('wait', tuple(resource['metadata']['name'] for resource in resources
+                                         if resource['kind'] == 'ExternalSecret')))
+            if failure:
+                raise service_secret.SecretSyncError('sync failed')
+
+        with mock.patch.object(module.file_handler, 'load_yaml_config', side_effect=metadata), \
+                mock.patch.object(module.service_template_generate, 'service_template_generate') as generator, \
+                mock.patch.object(module.service_template_clean, 'service_template_clean'), \
+                mock.patch.object(service_secret, 'wait_for_resources', side_effect=wait):
+            generator.side_effect = lambda config, name, metadata: mock.Mock(
+                run=lambda: events.append(('render', name)))
+            if failure:
+                with self.assertRaises(SystemExit) as error:
+                    manager.start('consumer')
+                self.assertEqual(error.exception.code, 1)
+            else:
+                manager.start('consumer')
+                manager.start('consumer')
+        return events, manager
+
+    def test_selected_service_bootstraps_sync_before_render_and_checks_its_own_references(self):
+        for module, name, method in (
+                (service_management_start, 'serivce_management_start', 'start_service'),
+                (service_management_refresh, 'service_management_refresh', 'refresh_service')):
+            with self.subTest(operation=method):
+                events, manager = self.exercise(module, name, method)
+                self.assertEqual(events, [('render', 'keyvault-sync'), ('script', 'keyvault-sync'),
+                                         ('wait', ('example-service-secrets',)),
+                                         ('render', 'consumer'), ('script', 'consumer')])
+                self.assertTrue(manager.done_dict['consumer'])
+
+    def test_failed_gate_prevents_consumer_rendering_and_execution(self):
+        for module, name, method in (
+                (service_management_start, 'serivce_management_start', 'start_service'),
+                (service_management_refresh, 'service_management_refresh', 'refresh_service')):
+            with self.subTest(operation=method):
+                events, manager = self.exercise(module, name, method, failure=True)
+                self.assertNotIn(('render', 'consumer'), events)
+                self.assertNotIn(('script', 'consumer'), events)
+                self.assertNotIn('consumer', manager.done_dict)
+
+    def test_disabled_or_undeclared_services_keep_the_existing_lifecycle(self):
+        for module, name, method in (
+                (service_management_start, 'serivce_management_start', 'start_service'),
+                (service_management_refresh, 'service_management_refresh', 'refresh_service')):
+            for configured, declared in ((False, True), (True, False)):
+                with self.subTest(operation=method, configured=configured, declared=declared):
+                    events, _ = self.exercise(module, name, method, configured=configured, declared=declared)
+                    self.assertEqual(events, [('render', 'consumer'), ('script', 'consumer')])
+
+    def test_invalid_or_unmapped_requirements_fail_before_bootstrap(self):
+        for required in ('example-service-secrets', ['unknown-secret'], [{}]):
+            with self.subTest(required=required):
+                bootstrap = mock.Mock()
+                with self.assertRaises(service_secret.SecretSyncError):
+                    service_secret.ensure_service_secrets(
+                        self.config, 'consumer', {'required-secrets': required}, bootstrap)
+                bootstrap.assert_not_called()

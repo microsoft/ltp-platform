@@ -143,7 +143,7 @@ class ServiceRecoveryTest(unittest.TestCase):
     def test_command_order_original_plan_and_zero_exit_success_without_health_queries(self):
         with patch.dict(os.environ, NO_RESOURCE_UPDATE="1"):
             self.updater.run()
-        self.assertEqual([["webportal", "stop"], ["job-exporter", "stop"],
+        self.assertEqual([["keyvault-sync", "start"], ["webportal", "stop"], ["job-exporter", "stop"],
                           ["job-exporter", "start"], ["webportal", "start"]], self.state()["mutations"])
         self.assertTrue(all(plan == ["job-exporter", "webportal"] for plan in self.state()["saved_plans"]))
         journal = json.loads(self.updater.path.read_text())
@@ -171,20 +171,43 @@ class ServiceRecoveryTest(unittest.TestCase):
         journal = json.loads(self.updater.path.read_text())
         self.assertEqual(original["run_id"], journal["run_id"])
         self.assertEqual(original["service_order"], journal["service_order"])
-        self.assertEqual(5, len(self.state()["mutations"]))
+        self.assertEqual(6, len(self.state()["mutations"]))
         self.assertEqual(["webportal", "start"], self.state()["mutations"][-1])
         self.assertEqual(self.config.read_text(), self.state()["config_reads"][-1])
         self.assertNotIn("synthetic", self.updater.path.read_text())
+        self.assertEqual(1, self.state()["mutations"].count(["keyvault-sync", "start"]))
+
+    def test_secret_preparation_failure_prevents_all_optional_stages_and_business_stops(self):
+        for stage in tool.OPTIONAL_STAGES:
+            setattr(self.args, stage.replace("-", "_"), True)
+        original_resources = copy.deepcopy(self.state()["resources"])
+        with patch.dict(os.environ, FAIL_SERVICE="keyvault-sync"):
+            with self.assertRaisesRegex(RuntimeError, "keyvault-sync start failed.*exit 7"):
+                self.updater.run()
+        self.assertEqual([["keyvault-sync", "start"]], self.state()["mutations"])
+        self.assertEqual(original_resources, self.state()["resources"])
+        journal = json.loads(self.updater.path.read_text())
+        self.assertEqual("keyvault-sync", journal["phase"])
+        self.assertEqual("failed", journal["steps"][0]["state"])
+        self.assertTrue(all(step["state"] == "pending" for step in journal["steps"][1:]))
+        self.updater.manifest.parent.mkdir(parents=True)
+        self.updater.manifest.write_text("fixed manifest")
+        tool.Updater(self.root, self.args, self.directory).run()
+        mutations = self.state()["mutations"]
+        self.assertEqual(2, mutations.count(["keyvault-sync", "start"]))
+        self.assertEqual(["cilium", "delete"], mutations[2])
+        self.assertNotIn(["keyvault-sync", "stop"], mutations)
 
     def test_stop_failure_is_fail_fast_and_does_not_enter_start_phase(self):
         with patch.dict(os.environ, FAIL_SERVICE="webportal", FAIL_ACTION="stop"):
             with self.assertRaisesRegex(RuntimeError, "webportal stop failed"):
                 self.updater.run()
-        self.assertEqual([["webportal", "stop"]], self.state()["mutations"])
+        self.assertEqual([["keyvault-sync", "start"], ["webportal", "stop"]], self.state()["mutations"])
         state = json.loads(self.updater.path.read_text())
         self.assertEqual("stopping", state["phase"])
-        self.assertEqual("failed", state["steps"][0]["state"])
-        self.assertTrue(all(step["state"] == "pending" for step in state["steps"][1:]))
+        self.assertEqual("succeeded", state["steps"][0]["state"])
+        self.assertEqual("failed", state["steps"][1]["state"])
+        self.assertTrue(all(step["state"] == "pending" for step in state["steps"][2:]))
 
     def test_cluster_mismatch_bad_id_and_nonzero_gate_do_not_mutate(self):
         for env in ({"FAKE_ID": "wrong"}, {"FAKE_ID_OUTPUT": "missing id"},
@@ -207,7 +230,7 @@ class ServiceRecoveryTest(unittest.TestCase):
         first = json.loads(self.updater.path.read_text())["run_id"]
         tool.Updater(self.root, self.args, self.directory).run()
         self.assertNotEqual(first, json.loads(self.updater.path.read_text())["run_id"])
-        self.assertEqual(8, len(self.state()["mutations"]))
+        self.assertEqual(10, len(self.state()["mutations"]))
 
     def test_optional_order_delete_prompts_and_internal_storage_stop_only(self):
         for stage in tool.OPTIONAL_STAGES:
@@ -219,9 +242,10 @@ class ServiceRecoveryTest(unittest.TestCase):
         self.updater.manifest.write_text("opaque fixed manifest, not interpreted by updater\n")
         self.updater.run()
         mutations = self.state()["mutations"]
-        self.assertEqual([["cilium", "delete"], ["cilium", "apply"],
+        self.assertEqual([["keyvault-sync", "start"], ["cilium", "delete"], ["cilium", "apply"],
                           ["cluster-configuration", "stop"], ["cluster-configuration", "start"],
-                          ["device-plugin", "delete"], ["device-plugin", "start"]], mutations[:6])
+                          ["device-plugin", "delete"], ["device-plugin", "start"]], mutations[:7])
+        self.assertNotIn(["keyvault-sync", "stop"], mutations)
         self.assertIn(["internal-storage", "stop"], mutations)
         self.assertNotIn(["internal-storage", "start"], mutations)
         delete = next(call for call in self.calls_made() if call[:2] == ["kubectl", "delete"])
@@ -308,6 +332,7 @@ class ServiceRecoveryTest(unittest.TestCase):
     def test_legacy_progress_migrates_without_frozen_inputs_or_resource_snapshots(self):
         old = self.make_plan()
         old["schema_version"] = 1
+        old["steps"] = old["steps"][1:]
         old["inputs"], old["inventory"] = {"obsolete": "changed"}, {"obsolete": ["irrelevant"]}
         for step in old["steps"][:-1]:
             step.update(state="succeeded", snapshot={"legacy": "ignored"}, restart_generation=123)
@@ -318,9 +343,9 @@ class ServiceRecoveryTest(unittest.TestCase):
         with patch.object(self.updater, "discover", side_effect=AssertionError("Must preserve old plan")):
             self.updater.run()
         new = json.loads(self.updater.path.read_text())
-        self.assertEqual(2, new["schema_version"])
+        self.assertEqual(tool.SCHEMA, new["schema_version"])
         self.assertEqual(old["run_id"], new["run_id"])
-        self.assertEqual([["webportal", "start"]], self.state()["mutations"])
+        self.assertEqual([["keyvault-sync", "start"], ["webportal", "start"]], self.state()["mutations"])
         self.assertNotIn("inputs", new)
         self.assertNotIn("inventory", new)
         self.assertTrue(all("snapshot" not in step and "restart_generation" not in step for step in new["steps"]))
@@ -341,6 +366,38 @@ class ServiceRecoveryTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "conflicts"):
             self.updater.selections()
 
+    def legacy_delete(self):
+        state = self.make_plan(selected={"cilium": True, "cluster-configuration": False, "device-plugin": False})
+        state["schema_version"] = 2
+        state["steps"] = state["steps"][1:]
+        step = state["steps"][0]
+        step.update(state="running", attempt="d" * 32,
+                    execution=dict(tool.host_identity(), pid=999999, pgid=999999,
+                                   session=999999, start="fixture"))
+        self.updater.save()
+        return step
+
+    def test_unresolved_legacy_delete_blocks_preparation_even_after_migration_was_saved(self):
+        self.legacy_delete()
+        with patch.object(tool, "ensure_ended"), patch.object(self.updater, "execute") as execute:
+            for attempt in range(2):
+                with self.subTest(attempt=attempt), self.assertRaisesRegex(RuntimeError, "Unknown outcome.*manual recovery"):
+                    self.updater.run()
+        execute.assert_not_called()
+        self.assertEqual([], self.state()["mutations"])
+        self.assertEqual(tool.SCHEMA, json.loads(self.updater.path.read_text())["schema_version"])
+
+    def test_legacy_delete_receipt_is_recovered_before_new_preparation(self):
+        step = self.legacy_delete()
+        tool.atomic_json(self.updater.result_path(step),
+                         {"execution": step["execution"], "exit_code": 0, "error": None})
+        self.updater.manifest.parent.mkdir(parents=True)
+        self.updater.manifest.write_text("fixed manifest")
+        with patch.object(tool, "ensure_ended"):
+            self.updater.run()
+        self.assertEqual([["keyvault-sync", "start"], ["cilium", "apply"]], self.state()["mutations"][:2])
+        self.assertNotIn(["cilium", "delete"], self.state()["mutations"])
+
     def test_running_start_with_unknown_result_retries_without_resource_queries(self):
         state = self.make_plan()
         step = state["steps"][-1]
@@ -352,7 +409,7 @@ class ServiceRecoveryTest(unittest.TestCase):
 
     def test_zero_receipt_recovers_unknown_delete_without_repeating_it(self):
         state = self.make_plan(selected={"cilium": True, "cluster-configuration": False, "device-plugin": False})
-        step = state["steps"][0]
+        step = next(step for step in state["steps"] if step["service"] == "cilium" and step["action"] == "delete")
         step.update(state="running", execution=dict(tool.process_identity(os.getpid()), **tool.host_identity()),
                     attempt="a" * 32)
         tool.atomic_json(self.updater.result_path(step),
@@ -365,7 +422,7 @@ class ServiceRecoveryTest(unittest.TestCase):
 
     def test_unknown_delete_outcome_blocks_destructive_retry(self):
         state = self.make_plan(selected={"cilium": True, "cluster-configuration": False, "device-plugin": False})
-        step = state["steps"][0]
+        step = next(step for step in state["steps"] if step["service"] == "cilium" and step["action"] == "delete")
         step.update(state="failed", execution=dict(tool.process_identity(os.getpid()), **tool.host_identity()))
         with patch.object(tool, "ensure_ended"), patch.object(self.updater, "execute") as execute:
             with self.assertRaisesRegex(RuntimeError, "Unknown outcome.*manual recovery"):

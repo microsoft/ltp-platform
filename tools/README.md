@@ -104,13 +104,26 @@ tools/updatePaiService.py --cluster-name <cluster-name>
 # Include optional stages, or change the per-command timeout.
 tools/updatePaiService.py --cluster-name <cluster-name> \
   --with-cilium --with-cluster-configuration --with-device-plugin
-tools/updatePaiService.py --cluster-name <cluster-name> --timeout 600
+tools/updatePaiService.py --cluster-name <cluster-name> --timeout 900
 ```
 
-The updater stops supported deployed services in reverse dependency order and
-starts them in forward order, using `paictl.py`. Ordinary services are selected
-in `default`; explicit `kube-system` targets remain there.
-Internal storage is stop-only.
+After the cluster-ID check and plan discovery, the updater first runs
+`paictl.py service start -n keyvault-sync`. This preparation must succeed before
+**any** selected Cilium, cluster-configuration or device-plugin stage, or ordinary
+business-service stop/start. The order is:
+
+1. Key Vault synchronization preparation.
+2. Selected Cilium, cluster-configuration and device-plugin stages, in that order.
+3. Supported deployed business services stopped in reverse dependency order.
+4. Business services started in forward order.
+
+Preparation uses paictl's configuration and synchronization barrier; the updater
+does not read Secret values, duplicate readiness logic or install CRDs. With
+`keyvault-sync.configured: false`, its lifecycle script is a no-op. When enabled,
+its CRDs and Azure identity/access prerequisites must already be prepared.
+`keyvault-sync` is not part of ordinary discovery or the stop list: the controller
+is retained throughout the update. Ordinary services are selected in `default`;
+explicit `kube-system` targets remain there. Internal storage is stop-only.
 
 | Option | Usage |
 | --- | --- |
@@ -120,6 +133,13 @@ Internal storage is stop-only.
 | `--with-cluster-configuration` | Include cluster-configuration stop/start |
 | `--with-device-plugin` | Include device-plugin delete/start |
 | `--timeout SECONDS` | Per-command timeout; positive number, default 300 |
+
+`--timeout` also bounds synchronization preparation and each consumer start,
+which may bootstrap synchronization again through paictl. Set it above the
+intended combined CRD-check, controller-rollout, synchronization and service-start
+budget; `sync-timeout-seconds` bounds only the synchronization barrier. The
+`900`-second example allows more headroom than the unchanged `300`-second default,
+but is not a guarantee for every configuration or paictl retry sequence.
 
 **`--with-cilium` is disruptive:** it deletes the entire
 `contrib/aks/k8s-deploy/cilium.yaml` manifest, including its Namespace, Secrets
@@ -131,6 +151,15 @@ the unfinished plan. After a completed run, another invocation starts a new
 plan. Progress is stored under the common Git directory's `ltp-service-update/`;
 do not delete it to bypass recovery errors. A still-running previous operation
 or a destructive delete with an unknown outcome requires recovery before retry.
+
+Synchronization preparation is journaled like the other commands. Once it
+succeeds, resuming that plan does not replay it; consumer starts still perform
+their own paictl dependency checks. Unfinished schema-1/2 journals are migrated
+to schema 3 with a pending preparation step before the remaining operations,
+preserving the run ID, service order and completed commands. A read-only `--plan`
+shows the migrated plan without changing the saved file. Existing command
+receipts are recovered before pending preparation; an interrupted delete with
+an unknown result blocks preparation as well as destructive retries.
 
 Success means lifecycle commands exited with zero; the updater does not check
 Pod readiness or application health. Check the deployment after the run.

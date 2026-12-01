@@ -24,4 +24,6 @@ kubectl apply -f rbac.yaml
 kubectl apply -f controller.yaml
 kubectl --namespace service-secrets rollout status deployment/service-secrets --timeout=300s
 kubectl apply -f secrets.yaml
+python3 ../../../deployment/paiLibrary/paiService/service_secret.py \
+  --manifest secrets.yaml --timeout {{ cluster_cfg['keyvault-sync']['sync-timeout-seconds'] }}
 {% endif %}

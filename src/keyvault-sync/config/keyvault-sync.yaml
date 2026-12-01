@@ -7,4 +7,5 @@ tenant-id: ""
 managed-identity-client-id: ""
 vault-url: ""
 eso-version: "2.15.0"
+sync-timeout-seconds: 300
 secrets: {}

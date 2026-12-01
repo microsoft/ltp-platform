@@ -70,6 +70,7 @@ class ReviewerRegressionTest(unittest.TestCase):
     def test_resumed_plan_display_preserves_legacy_journal_bytes(self):
         state = self.make_plan()
         state.update(schema_version=1, inputs={"old": "ignored"}, inventory={"old": "ignored"})
+        state["steps"] = state["steps"][1:]
         self.updater.save()
         before = self.updater.path.read_bytes()
         self.args.plan = True
@@ -104,8 +105,9 @@ class ReviewerRegressionTest(unittest.TestCase):
 
     def test_completed_cilium_steps_do_not_require_reading_manifest_on_resume(self):
         state = self.make_plan(selected={"cilium": True, "cluster-configuration": False, "device-plugin": False})
-        for step in state["steps"][:2]:
-            step["state"] = "succeeded"
+        for step in state["steps"]:
+            if step["service"] == "cilium":
+                step["state"] = "succeeded"
         self.updater.save()
         self.assertFalse(self.updater.manifest.exists())
         self.updater.run()

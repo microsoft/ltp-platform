@@ -30,7 +30,7 @@ SERVICE_ORDER = (
 STOP_ONLY_SERVICES = {"internal-storage"}
 OPTIONAL_STAGES = ("cilium", "cluster-configuration", "device-plugin")
 TIMEOUT = 300
-SCHEMA = 2
+SCHEMA = 3
 CONTROLLERS = {
     ("DaemonSet", "node-exporter"): "node-exporter",
     ("DaemonSet", "job-exporter"): "job-exporter",
@@ -245,11 +245,11 @@ class Updater:
         existing = None
         if self.path.exists():
             existing = json.loads(self.path.read_text())
-            if (not isinstance(existing, dict) or existing.get("schema_version") not in (1, SCHEMA)
+            if (not isinstance(existing, dict) or existing.get("schema_version") not in (1, 2, SCHEMA)
                     or existing.get("cluster_name") != self.args.cluster_name
                     or not isinstance(existing.get("run_id"), str) or not existing["run_id"]):
                 raise RuntimeError("Invalid journal; refusing to abandon unfinished services")
-            if (existing.get("phase") not in ("planned", "stopping", "starting", "complete", *OPTIONAL_STAGES)
+            if (existing.get("phase") not in ("planned", "keyvault-sync", "stopping", "starting", "complete", *OPTIONAL_STAGES)
                     or not isinstance(existing.get("selected"), dict)
                     or any(type(existing["selected"].get(stage)) is not bool for stage in OPTIONAL_STAGES)
                     or not isinstance(existing.get("service_order"), list)
@@ -257,7 +257,8 @@ class Updater:
                     or len(set(existing["service_order"])) != len(existing["service_order"])
                     or not isinstance(existing.get("steps"), list)):
                 raise RuntimeError("Invalid journal structure; manual recovery required")
-            planned = self.make_steps(existing["service_order"], existing["selected"])
+            planned = self.make_steps(existing["service_order"], existing["selected"],
+                                      prepare_secrets=existing["schema_version"] >= 3)
             if (len(planned) != len(existing["steps"])
                     or any(not isinstance(step, dict)
                            or (step.get("service"), step.get("action")) != (expected["service"], expected["action"])
@@ -330,6 +331,8 @@ class Updater:
                 {name: step[name] for name in
                  ("service", "action", "state", "execution", "attempt", "exit_code", "command_error", "error")
                  if name in step} for step in existing["steps"]]
+            if existing["schema_version"] < 3:
+                self.state["steps"].insert(0, {"service": "keyvault-sync", "action": "start", "state": "pending"})
             print(f"[RESUME] {existing['run_id']}, phase {existing['phase']}")
             return
         services = self.discover()
@@ -339,8 +342,8 @@ class Updater:
                       "steps": self.make_steps(services, selected)}
 
     @staticmethod
-    def make_steps(services, selected):
-        steps = []
+    def make_steps(services, selected, prepare_secrets=True):
+        steps = [{"service": "keyvault-sync", "action": "start", "state": "pending"}] if prepare_secrets else []
         for stage in OPTIONAL_STAGES:
             if selected[stage]:
                 steps += [{"service": stage, "action": action, "state": "pending"}
@@ -419,6 +422,13 @@ class Updater:
             raise RuntimeError(f"{step['service']} {step['action']} failed "
                                f"(exit {step['exit_code']})")
 
+    @staticmethod
+    def check_delete_outcome(step):
+        if (step["action"] == "delete" and step.get("execution") and "exit_code" not in step
+                and "command_error" not in step):
+            raise RuntimeError(f"Unknown outcome of {step['service']} delete; manual recovery required. "
+                               "No destructive retry performed; do not delete the journal.")
+
     def perform(self, step, manifest_copy):
         ensure_ended(step.get("execution"), self.operation_lock)
         if step["state"] == "succeeded":
@@ -430,10 +440,7 @@ class Updater:
             self.save()
             return
         service, action = step["service"], step["action"]
-        if (action == "delete" and step.get("execution") and "exit_code" not in step
-                and "command_error" not in step):
-            raise RuntimeError(f"Unknown outcome of {service} delete; manual recovery required. "
-                               "No destructive retry performed; do not delete the journal.")
+        self.check_delete_outcome(step)
         print(f"[{action.upper()}] {service}")
         if service == "cilium":
             if not manifest_copy.exists():
@@ -473,9 +480,15 @@ class Updater:
         with tempfile.TemporaryDirectory(prefix="pai-update-") as temporary:
             manifest_copy = Path(temporary) / "cilium.yaml"
             self.save()
+            if self.state["steps"][0]["state"] != "succeeded":
+                # A new preparation must not run ahead of an unresolved interrupted delete.
+                for step in self.state["steps"][1:]:
+                    if step["state"] != "succeeded":
+                        self.collect_result(step)
+                        self.check_delete_outcome(step)
             for step in self.state["steps"]:
                 if step["state"] != "succeeded":
-                    self.state["phase"] = (step["service"] if step["service"] in OPTIONAL_STAGES else
+                    self.state["phase"] = (step["service"] if step["service"] in ("keyvault-sync", *OPTIONAL_STAGES) else
                                            "stopping" if step["action"] == "stop" else "starting")
                     self.save()
                 try:

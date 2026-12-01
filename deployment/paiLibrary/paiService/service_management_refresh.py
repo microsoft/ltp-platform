@@ -22,6 +22,7 @@ import logging.config
 from . import service_template_generate
 from . import service_template_clean
 from . import service_management_configuration
+from . import service_secret
 
 from ..common import directory_handler
 from ..common import file_handler
@@ -140,6 +141,13 @@ class service_management_refresh:
                 if fat_serv in self.done_dict and self.done_dict[fat_serv] == True:
                     continue
                 self.start(fat_serv)
+
+        try:
+            service_secret.ensure_service_secrets(
+                self.cluster_object_model, serv, service_conf, self.start)
+        except service_secret.SecretSyncError as error:
+            self.logger.error("%s", error)
+            raise SystemExit(1)
 
         self.logger.info("-----------------------------------------------------------")
         self.logger.info("Begin to generate service {0}'s template file".format(serv))

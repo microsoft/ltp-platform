@@ -29,6 +29,9 @@ class KeyvaultSync:
             return False, "vault-url must be an Azure Key Vault HTTPS URL"
         if config.get('eso-version') != '2.15.0':
             return False, "eso-version must match the bundled CRDs (2.15.0)"
+        timeout = config.get('sync-timeout-seconds')
+        if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout <= 0:
+            return False, "sync-timeout-seconds must be a positive integer"
         secrets = config.get('secrets')
         if not isinstance(secrets, dict):
             return False, "secrets must map Kubernetes Secret names to key/reference mappings"
