@@ -33,6 +33,11 @@
     "whatwg-fetch": "^3.0.0"
   },
   "resolutions": {
+    "cross-spawn": "^7.1.0",
+    "websocket-driver": "^0.8.1",
+    "terser": "^5.51.3",
+    "http-proxy-middleware": "^2.0.12",
+    "ws": "^8.23.0",
     "@types/node": "20.11.30",
     "uuid": "^11.1.1"
   },

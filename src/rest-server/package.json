@@ -61,7 +61,7 @@
     "underscore": "^1.13.8",
     "url": "^0.11.4",
     "winston": "2",
-    "ws": "^8.20.1",
+    "ws": "^8.23.0",
     "xml2js": "~0.6.2"
   },
   "overrides": {
@@ -72,8 +72,8 @@
     "express@* > body-parser": "2.4.0",
     "@eslint/eslintrc@* > js-yaml": "4.3.1",
     "@kubernetes/client-node@* > js-yaml": "4.3.1",
-    "rimraf@* > glob": "14.0.3",
-    "mocha@* > glob": "14.0.3"
+    "rimraf@* > glob": "14.0.6",
+    "mocha@* > glob": "14.0.6"
   },
   "resolutions": {
     "@babel/core": "^7.29.6",
@@ -82,8 +82,9 @@
     "@humanfs/node": "^0.16.8",
     "mocha/diff": "^8.0.3",
     "qs": "^6.16.1",
-    "minimatch": "11.0.4",
-    "glob": "14.0.3",
+    "minimatch": "11.0.8",
+    "glob": "14.0.6",
+    "cross-spawn": "^7.1.0",
     "ajv": "^8.18.0",
     "fast-xml-parser": "^5.12.0",
     "form-data": "^4.0.6",
@@ -99,7 +100,7 @@
     "fast-xml-builder": "^1.3.1",
     "brace-expansion": "^5.0.12",
     "uuid": "11.1.1",
-    "ws": "^8.20.1",
+    "ws": "^8.23.0",
     "morgan": ">=1.12.0",
     "joi": "^18.3.1",
     "compression": "^1.8.2",
