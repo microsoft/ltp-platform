@@ -39,7 +39,8 @@
     "http-proxy-middleware": "^2.0.12",
     "ws": "^8.23.0",
     "@types/node": "20.11.30",
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "fast-xml-parser": "^5.12.1"
   },
   "devDependencies": {
     "@types/react": "^16.8.7",
