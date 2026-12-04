@@ -37,7 +37,7 @@ const cleanFinishedRebootPods = () => {
       logger.info('No rebooting pods to be cleaned.');
     }
     rebootPods.forEach(pod => {
-      k8sApi.deleteNamespacedPod({name: pod.metadata.name, namesapce: 'default'}).then(() => {
+      k8sApi.deleteNamespacedPod({name: pod.metadata.name, namespace: 'default'}).then(() => {
         logger.info(`Successfully deleted rebooting pod ${pod.metadata.name}`);
       }).catch((err) => {
         logger.error(`Failed to delete rebooting pod ${pod.metadata.name}: ${err}`);

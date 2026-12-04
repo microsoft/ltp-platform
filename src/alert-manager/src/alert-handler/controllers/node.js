@@ -221,24 +221,26 @@ const drainNode = async (nodeName) => {
 
 
 const getRebootPod = (nodeName) => ({
-  apiVersion: "v1",
-  kind: "Pod",
+  apiVersion: 'v1',
+  kind: 'Pod',
   metadata: {
     name: `node-rebooter-${crypto.createHash('md5').update(nodeName).digest('hex').slice(0, 10)}`, // Shortened for safety
-    namespace: "default",
-    labels: { "created-by": "alert-handler" },
+    namespace: 'default',
+    labels: { 'created-by': 'alert-handler' },
   },
   spec: {
-    tolerations: [{ key: "node.kubernetes.io/unschedulable", operator: "Exists" }],
+    tolerations: [{ key: 'node.kubernetes.io/unschedulable', operator: 'Exists' }],
     hostPID: true,
-    nodeSelector: { "kubernetes.io/hostname": nodeName },
-    containers: [{
-      name: "rebooter",
-      image: "busybox",
-      command: ["sh", "-c", "sleep 5; sync; reboot -f"], // Ensures sync before force reboot
-      securityContext: { privileged: true },
-    }],
-    restartPolicy: "Never",
+    nodeSelector: { 'kubernetes.io/hostname': nodeName },
+    containers: [
+      {
+        name: 'rebooter',
+        image: 'mcr.microsoft.com/mirror/docker/library/busybox:1.35',
+        command: ['sh', '-c', 'sleep 5; sync; reboot -f'], // Ensures sync before force reboot
+        securityContext: { privileged: true },
+      },
+    ],
+    restartPolicy: 'Never',
   },
 });
 
@@ -289,32 +291,103 @@ const drainNodes = async (req, res) => {
   }
 };
 
+const rebootRequests = new Map();
+
+const rebootNode = async (nodeName) => {
+  const k8sApi = kc.makeApiClient(k8s.CoreV1Api);
+  const pod = getRebootPod(nodeName);
+  const name = pod.metadata.name;
+  const readRebootPod = async () => {
+    try {
+      return await k8sApi.readNamespacedPod({ name, namespace: 'default' });
+    } catch (error) {
+      if (error.code === 404) {
+        return null;
+      }
+      throw error;
+    }
+  };
+
+  const existing = await readRebootPod();
+  if (existing) {
+    if (
+      existing.metadata.labels?.['created-by'] !== 'alert-handler' ||
+      existing.spec.nodeSelector?.['kubernetes.io/hostname'] !== nodeName
+    ) {
+      throw new Error(`Pod ${name} is not an alert-handler reboot pod for ${nodeName}`);
+    }
+    if (!['Succeeded', 'Failed'].includes(existing.status?.phase)) {
+      if (existing.metadata.deletionTimestamp) {
+        throw new Error(`Reboot pod ${name} is still being deleted`);
+      }
+      logger.info(`Reboot pod ${name} already exists; skipping duplicate request.`);
+      return;
+    }
+
+    try {
+      await k8sApi.deleteNamespacedPod({
+        name,
+        namespace: 'default',
+        body: { preconditions: { uid: existing.metadata.uid } },
+      });
+    } catch (error) {
+      if (error.code !== 404) {
+        throw error;
+      }
+    }
+    for (let attempt = 0; await readRebootPod(); attempt++) {
+      if (attempt === 29) {
+        throw new Error(`Timed out waiting for reboot pod ${name} to be deleted`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+
+  await cordonNode(nodeName);
+  await drainNode(nodeName);
+  await k8sApi.createNamespacedPod({ namespace: 'default', body: pod });
+};
+
 const rebootNodes = async (req, res) => {
   logger.info('alert-handler received `rebootNode` post request from alert-manager.');
-  const nodeNames = req.body.alerts
-    .filter(alert => alert.status === 'firing' && 'node_name' in alert.labels)
-    .map(alert => alert.labels.node_name);
+  const nodeNames = [
+    ...new Set(
+      req.body.alerts
+        .filter((alert) => alert.status === 'firing' && 'node_name' in alert.labels)
+        .map((alert) => alert.labels.node_name),
+    ),
+  ];
 
   if (nodeNames.length === 0) {
     return res.status(200).json({ message: 'No nodes to reboot.' });
   }
   logger.info(`alert-handler will reboot these nodes: ${nodeNames}`);
 
-  const results = await Promise.allSettled(nodeNames.map(async (nodeName) => {
-    try {
-      await cordonNode(nodeName);
-      await drainNode(nodeName);
-      const k8sApi = kc.makeApiClient(k8s.CoreV1Api);
-      await k8sApi.createNamespacedPod({namespace: "default", body: getRebootPod(nodeName)});
-      logger.info(`Successfully triggered reboot for node: ${nodeName}`);
-      return { nodeName, status: 'fulfilled' };
-    } catch (error) {
-      logger.error(`Failed to trigger reboot for node ${nodeName}: ${error.message}`);
-      return { nodeName, status: 'rejected', reason: error.message };
-    }
-  }));
+  const results = await Promise.all(
+    nodeNames.map(async (nodeName) => {
+      try {
+        const pending = rebootRequests.get(nodeName);
+        if (pending) {
+          await pending;
+        } else {
+          const reboot = rebootNode(nodeName);
+          rebootRequests.set(nodeName, reboot);
+          try {
+            await reboot;
+          } finally {
+            rebootRequests.delete(nodeName);
+          }
+        }
+        logger.info(`Successfully triggered reboot for node: ${nodeName}`);
+        return { nodeName, status: 'fulfilled' };
+      } catch (error) {
+        logger.error(`Failed to trigger reboot for node ${nodeName}: ${error.message}`);
+        return { nodeName, status: 'rejected', reason: error.message };
+      }
+    }),
+  );
 
-  const failedNodes = results.filter(result => result.status === 'rejected').map(result => result.nodeName);
+  const failedNodes = results.filter((result) => result.status === 'rejected').map((result) => result.nodeName);
   if (failedNodes.length > 0) {
     res.status(500).json({ message: `Failed to trigger reboot for nodes: ${failedNodes.join(', ')}` });
   } else {

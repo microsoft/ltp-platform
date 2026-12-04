@@ -4,6 +4,63 @@ Image publication and service updates are separate: building/pushing does not
 restart services, and the service updater does not build or push images.
 Run these examples from the repository root.
 
+## Download job logs for a time interval
+
+`downloadJobLogs.py` requires only Python 3. Supply the LTP portal URL (or
+REST API URL) and a Bearer token with access to the intended jobs. The script
+reads `LTP_TOKEN`, or securely prompts for the token if it is unset.
+
+```bash
+# Preview jobs submitted on December 1 in UTC+8 (end is exclusive).
+python3 tools/downloadJobLogs.py --url https://<ltp-host> \
+  --start 2026-12-01T00:00:00+08:00 --end 2026-12-02T00:00:00+08:00 --dry-run
+
+# Download stdout/stderr for those jobs, including all retries and rotations.
+python3 tools/downloadJobLogs.py --url https://<ltp-host> \
+  --start 2026-12-01T00:00:00+08:00 --end 2026-12-02T00:00:00+08:00 \
+  --output ./job-logs
+```
+
+Selection uses **job submission time**, not log-line timestamps or execution
+overlap. Timestamps must include a timezone. Optional `--username alice,bob`
+and `--vc gpu-vc` filters narrow selection. Only jobs visible to the token and
+the server's VC filtering can be selected; reading other users' logs requires
+the corresponding job access (typically a platform or VC administrator).
+The API has no submission-time filter, so the script pages newest-first until
+it passes the start time. Listing is not a transactional snapshot; avoid
+concurrent job deletion while collecting a historical interval.
+
+The script enumerates job attempts, task roles, tasks and task attempts using
+the history APIs, then streams only stdout/stderr files and their numbered
+rotations (such as `stdout.1` and `stderr.12`) without tail mode. Combined,
+runtime, init and barrier logs are not downloaded. Both Azure
+Storage URLs and log-manager proxy URLs are supported. History and logs must
+still be retained on the server; deleted or expired logs cannot be recovered.
+Running jobs are downloaded as currently available, not followed continuously.
+
+Files are stored under
+`<output>/<user>/<job>/job-attempt-N/<role>/task-N/task-attempt-N/<log-name>.log`.
+Path components are URL-escaped. `manifest.json` records downloaded paths,
+byte counts, failures and attempts skipped because no container was created;
+it does not store tokens or signed log URLs. Downloads use temporary `.part`
+files and replace their destination only after a complete transfer. Rerunning
+downloads files again and replaces the manifest; use a separate output directory
+for each instance and interval to avoid mixing collections.
+Rerunning in an old directory does not remove previously downloaded log types.
+
+A listed stdout/stderr URL can still return HTTP 404: log-manager lists
+`user-stdout`/`user-stderr` directories even if their `current` file does not
+exist. The runtime creates those directories before precommands, but starts
+the user log writers only after precommands complete. Jobs that never reach
+the user command can therefore have runtime logs but no stdout/stderr files.
+Missing files (including 404s) remain failures, not successful empty downloads.
+
+`--timeout` (default 60 seconds), `--retries` (default 3) and `--page-size`
+(default 1000) control requests. Transient failures are retried; individual
+missing/inaccessible logs are recorded while other downloads continue. A nonzero
+exit code or `complete: false` in the manifest means collection did not finish
+successfully. `--dry-run` writes no files and does not check log availability.
+
 ## Build and push maintained images
 
 Requires Bash, Git, Docker, and the dependencies of `build/pai_build.py`.
