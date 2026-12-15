@@ -6,31 +6,19 @@ permissions:
 on:
   workflow_dispatch:
 
-env:
-  TAG: ${{ github.run_number }}
-
 jobs:
   build:
     name: Build All
-    runs-on: [self-hosted, paicicd]
+    runs-on: [self-hosted, linux, paicicd-build]
     timeout-minutes: 120
-    environment: auto-test
     if: github.ref == 'refs/heads/main'
-    container:
-      image: ubuntu:latest
-      volumes:
-        - /var/run/docker.sock:/var/run/docker.sock
     steps:
-      - name: Install git
-        run: |
-          DEBIAN_FRONTEND=noninteractive apt update
-          DEBIAN_FRONTEND=noninteractive apt install -y git
-
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           submodules: false
+          persist-credentials: false
 
       - name: Get All Services
         id: all
@@ -43,46 +31,14 @@ jobs:
           echo "All services: $services"
           echo "services=$services" >> $GITHUB_OUTPUT
 
-      - name: Install Package
-        if: steps.all.outputs.services != ''
-        run: |
-          DEBIAN_FRONTEND=noninteractive apt install -y python3 python-is-python3 pip git unzip ca-certificates curl apt-transport-https lsb-release gnupg parallel
-          curl -sL https://aka.ms/InstallAzureCLIDeb | bash
-          curl -fsSL https://get.docker.com | sh
-
-      - name: Install python libs
-        if: steps.all.outputs.services != ''
-        run: python -m pip install --break-system-packages pyyaml jinja2 paramiko etcd3 protobuf==3.20.3 kubernetes gitpython
-
-      - name: Decode and unzip config file
-        if: steps.all.outputs.services != ''
-        run: |
-          echo "${{ secrets.CONFIG_FILE_B64 }}" | base64 -d > config.zip
-          mkdir -p $GITHUB_WORKSPACE/config
-          unzip -o config.zip -d $GITHUB_WORKSPACE/config
-          ls -l $GITHUB_WORKSPACE/config
-
-      - name: Arrange Config Files
-        if: steps.all.outputs.services != ''
-        run: |
-          rm -rf /tmp/auth-configuration
-          mv $GITHUB_WORKSPACE/config/auth-configuration /tmp/
-          ls -l /tmp/auth-configuration
-
-      - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-
-      - name: Start isolated CI Docker daemon
-        id: docker
-        if: steps.all.outputs.services != ''
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/build/ci_docker.sh" start
-
       - name: Build Images of Services
         if: steps.all.outputs.services != ''
+        shell: bash
+        env:
+          SERVICES: ${{ steps.all.outputs.services }}
         run: |
-          export DOCKER_HOST="${CI_DOCKER_HOST:?}"
-          all_services="${{ steps.all.outputs.services }}"
+          source build/ci/rootless.sh
+          all_services="$SERVICES"
           echo "Building: $all_services"
           echo "--------------------------------"
           failed_services=""
@@ -91,16 +47,16 @@ jobs:
               echo "alert-manager is in the changed services"
               # Build specific images in alert-manager
               echo "Building specific alert-manager images"
-              $GITHUB_WORKSPACE/build/pai_build.py build \
+              python3 build/pai_build.py build \
                 -n \
-                -c $GITHUB_WORKSPACE/config/cluster-configuration \
+                -c build/ci \
                 -s alert-manager \
                 -i abnormal-detector alert-handler alert-parser cert-expiration-checker cluster-utilization job-data-recorder job-status-change-notification node-failure-detection node-issue-classifier nvidia-gpu-low-perf-fixer redis-monitoring
               continue
             fi
             echo "Building service: $service"
-            if python3 $GITHUB_WORKSPACE/build/pai_build.py build \
-              -c $GITHUB_WORKSPACE/config/cluster-configuration \
+            if python3 build/pai_build.py build \
+              -c build/ci \
               -s $service; then
               echo "✓ Successfully built: $service"
             else
@@ -108,17 +64,11 @@ jobs:
               failed_services="$failed_services $service"
             fi
           done
-            
+
           if [ -n "$failed_services" ]; then
             echo "::error::Failed to build services:$failed_services"
-            echo "FAILED_SERVICES=$failed_services" 
+            echo "FAILED_SERVICES=$failed_services"
             exit 1
           else
             echo "All services built successfully"
           fi
-
-      - name: Clean up CI Docker images and build cache
-        if: always() && steps.docker.outcome != '' && steps.docker.outcome != 'skipped'
-        timeout-minutes: 10
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/build/ci_docker.sh" cleanup

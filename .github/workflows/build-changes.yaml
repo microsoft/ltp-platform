@@ -1,0 +1,59 @@
+name: Build Changed Services
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Changed Services
+    if: github.ref == 'refs/heads/main' && !github.event.deleted
+    runs-on: [self-hosted, linux, paicicd-build]
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: false
+          persist-credentials: false
+
+      - name: Get changed services
+        id: changes
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base_sha="$BEFORE"
+          if [ -z "$base_sha" ] || [ "$base_sha" = "0000000000000000000000000000000000000000" ]; then
+            base_sha=$(git rev-parse HEAD^)
+          fi
+          folders=$(git diff --name-only "$base_sha" "$GITHUB_SHA" -- src/ |
+            awk -F/ 'NF >= 3 && $2 != "webportal-dind" && $2 != "dev-box" {print $2}' |
+            sort -u | paste -sd ' ' -)
+          echo "folders=$folders" >> "$GITHUB_OUTPUT"
+
+      - name: Build images of changed services
+        if: steps.changes.outputs.folders != ''
+        shell: bash
+        env:
+          SERVICES: ${{ steps.changes.outputs.folders }}
+        run: |
+          source build/ci/rootless.sh
+          read -ra services <<< "$SERVICES"
+          remaining=()
+          for service in "${services[@]}"; do
+            if [[ "$service" == alert-manager ]]; then
+              python3 build/pai_build.py build -n -c build/ci -s alert-manager \
+                -i abnormal-detector alert-handler alert-parser cert-expiration-checker cluster-utilization job-data-recorder job-status-change-notification node-failure-detection node-issue-classifier nvidia-gpu-low-perf-fixer redis-monitoring
+            else
+              remaining+=("$service")
+            fi
+          done
+          if (( ${#remaining[@]} )); then
+            python3 build/pai_build.py build -n -c build/ci -s "${remaining[@]}"
+          fi
