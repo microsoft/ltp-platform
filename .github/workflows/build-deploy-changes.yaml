@@ -5,8 +5,8 @@ permissions:
   contents: read
 
 on:
-  pull_request:
-    branches: [main, dev, "release/*"]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       deploy:
@@ -20,6 +20,7 @@ env:
 jobs:
   build:
     name: Build and Deploy
+    if: github.ref == 'refs/heads/main' && !github.event.deleted
     runs-on: [self-hosted, paicicd]
     timeout-minutes: 120
     environment: auto-test
@@ -40,27 +41,16 @@ jobs:
         with:
           fetch-depth: 0
           submodules: false
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.ref_name }}
 
       - name: Get Changed Folders (Services)
         id: changes
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "Pull request detected"
-            # Fetch the merge base to get only PR changes
-            git fetch origin ${{ github.event.pull_request.base.ref }} --depth=50
-            base_sha=$(git merge-base origin/${{ github.event.pull_request.base.ref }} ${{ github.event.pull_request.head.sha }})
-            head_sha="${{ github.event.pull_request.head.sha }}"
-          else
-            if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
-              # Get the previous commit on branch
-              base_sha=$(git rev-parse ${{ github.sha }}^)
-            else
-              base_sha="${{ github.event.before }}"
-            fi
-            head_sha="${{ github.sha }}"
+          base_sha="${{ github.event.before }}"
+          if [ -z "$base_sha" ] || [ "$base_sha" = "0000000000000000000000000000000000000000" ]; then
+            base_sha=$(git rev-parse HEAD^)
           fi
+          head_sha="$GITHUB_SHA"
 
           echo "Comparing $base_sha...$head_sha"
           changed_files=$(git diff --name-only "$base_sha" "$head_sha")
@@ -150,7 +140,7 @@ jobs:
           fi
 
       - name: Push Images of Changed Services to ACR
-        if: steps.check.outputs.has_changed == 'true' && github.event.inputs.deploy == 'true'
+        if: steps.check.outputs.has_changed == 'true' && github.event_name == 'workflow_dispatch' && inputs.deploy
         shell: bash
         run: |
           export DOCKER_HOST="${CI_DOCKER_HOST:?}"
@@ -176,7 +166,7 @@ jobs:
           fi
 
       - name: Push Images of Changed Service to GHCR
-        if: steps.check.outputs.has_changed == 'true' && github.event.inputs.deploy == 'true'
+        if: steps.check.outputs.has_changed == 'true' && github.event_name == 'workflow_dispatch' && inputs.deploy
         shell: bash
         run: |
           export DOCKER_HOST="${CI_DOCKER_HOST:?}"
@@ -212,7 +202,7 @@ jobs:
           fi
 
       - name: Azure CLI get credentials and deploy
-        if: steps.check.outputs.has_changed == 'true' && github.event.inputs.deploy == 'true'
+        if: steps.check.outputs.has_changed == 'true' && github.event_name == 'workflow_dispatch' && inputs.deploy
         run: |
           az version
           az login --identity --client-id ${{ secrets.AZURE_MANAGED_IDENTITY_CLIENT_ID }}
@@ -248,7 +238,7 @@ jobs:
   test:
     name: Test rest-server
     needs: build
-    if: github.event.inputs.deploy == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy
     runs-on: [self-hosted, paicicd]
     environment: auto-test
     steps:
