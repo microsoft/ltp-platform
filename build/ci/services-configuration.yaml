@@ -1,0 +1,6 @@
+# pai_build.py requires registry metadata even for local-only builds.
+cluster:
+  docker-registry:
+    domain: localhost
+    namespace: ltp
+    tag: ci
