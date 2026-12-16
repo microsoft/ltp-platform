@@ -31,18 +31,18 @@ python3 legacy_user_migrate.py -e {{ cluster_cfg['rest-server']['etcd-uris'] }} 
 python3 user_v2_migrate.py  -a {{ cluster_cfg['authentication']['group-manager']['admin-group']['groupname'] }} || exit $?
 
 {% if cluster_cfg['cluster']['common']['k8s-rbac'] == 'true' %}
-kubectl apply --overwrite=true -f rbac.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f rbac.yaml || exit $?
 {% if cluster_cfg['authentication']['OIDC'] and cluster_cfg['authentication'].get('AAD', {}).get('credentialType') == 'managedIdentity' %}
-kubectl annotate serviceaccount rest-server-account --namespace default \
+kubectl --namespace=ltp annotate serviceaccount rest-server-account \
   azure.workload.identity/client-id- azure.workload.identity/tenant-id- || exit $?
 {% endif %}
 {% endif %}
 
 {% if cluster_cfg["cluster"]["common"]["cluster-type"] == "k8s" %}
-kubectl apply --overwrite=true -f priority-class.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f priority-class.yaml || exit $?
 {% endif %}
 
-kubectl apply --overwrite=true -f rest-server.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f rest-server.yaml || exit $?
 
 sleep 10
 # Wait until the service is ready.

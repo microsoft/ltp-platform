@@ -198,7 +198,7 @@ const list = async (userName, filterDefault = false) => {
 
           response = await kubernetes
             .getClient()
-            .get('/api/v1/namespaces/default/persistentvolumeclaims');
+            .get('/api/v1/namespaces/ltp/persistentvolumeclaims');
 
           const endTime = Date.now();
           logger.info(`[${logId}] ${new Date(endTime).toISOString()} - Finished listing storage, response time: ${endTime - startTime}ms`);
@@ -269,7 +269,7 @@ const get = async (storageName, userName) => {
           logger.info(`[${logId}] ${new Date(startTime).toISOString()} - Starting to get storage`);
           response = await kubernetes
           .getClient()
-          .get(`/api/v1/namespaces/default/persistentvolumeclaims/${storageName}`);
+          .get(`/api/v1/namespaces/ltp/persistentvolumeclaims/${storageName}`);
           
           const endTime = Date.now();
           logger.info(`[${logId}] ${new Date(endTime).toISOString()} - Finished getting storage, response time: ${endTime - startTime}ms`);

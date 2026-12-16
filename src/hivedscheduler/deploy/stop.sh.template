@@ -19,7 +19,7 @@
 
 pushd $(dirname "$0") > /dev/null
 
-vcs=$(kubectl get statefulset | grep hivedscheduler-ds)
+vcs=$(kubectl --namespace=ltp get statefulset | grep hivedscheduler-ds)
 if [[ -n "$vcs" ]]; then
     while read -r vc; do
         vc_name=$(echo "$vc" | awk '{print $1}')
@@ -31,20 +31,20 @@ fi
 PYTHONPATH="../../../deployment" python -m k8sPaiLibrary.maintaintool.update_resource \
     --operation delete --resource statefulset --name hivedscheduler-hs
 
-if kubectl get service | grep -q "hivedscheduler-service"; then
-    kubectl delete service hivedscheduler-service || exit $?
+if kubectl --namespace=ltp get service | grep -q "hivedscheduler-service"; then
+    kubectl --namespace=ltp delete service hivedscheduler-service || exit $?
 fi
 
-if kubectl get configmap | grep -q "hivedscheduler-config"; then
-    kubectl delete configmap hivedscheduler-config || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "hivedscheduler-config"; then
+    kubectl --namespace=ltp delete configmap hivedscheduler-config || exit $?
 fi
 
-if kubectl get clusterrolebinding | grep -q "hivedscheduler-role-binding"; then
-    kubectl delete clusterrolebinding hivedscheduler-role-binding || exit $?
+if kubectl --namespace=ltp get clusterrolebinding | grep -q "hivedscheduler-role-binding"; then
+    kubectl --namespace=ltp delete clusterrolebinding hivedscheduler-role-binding || exit $?
 fi
 
-if kubectl get serviceaccount | grep -q "hivedscheduler-account"; then
-    kubectl delete serviceaccount hivedscheduler-account || exit $?
+if kubectl --namespace=ltp get serviceaccount | grep -q "hivedscheduler-account"; then
+    kubectl --namespace=ltp delete serviceaccount hivedscheduler-account || exit $?
 fi
 
 popd > /dev/null

@@ -7,7 +7,7 @@
 {% if cluster_cfg['cluster']['common']['cluster-local-storage'] == 'true' %}
 pushd $(dirname "$0") > /dev/null
 
-vcs=$(kubectl get statefulset | grep cluster-local-storage-sts)
+vcs=$(kubectl --namespace=ltp get statefulset | grep cluster-local-storage-sts)
 if [[ -n "$vcs" ]]; then
     while read -r vc; do
         vc_name=$(echo "$vc" | awk '{print $1}')
@@ -16,12 +16,12 @@ if [[ -n "$vcs" ]]; then
     done <<< "$vcs"
 fi
 
-if kubectl get clusterrolebinding | grep -q "cluster-local-storage-role-binding"; then
-    kubectl delete clusterrolebinding cluster-local-storage-role-binding || exit $?
+if kubectl --namespace=ltp get clusterrolebinding | grep -q "cluster-local-storage-role-binding"; then
+    kubectl --namespace=ltp delete clusterrolebinding cluster-local-storage-role-binding || exit $?
 fi
 
-if kubectl get serviceaccount | grep -q "cluster-local-storage-account"; then
-    kubectl delete serviceaccount cluster-local-storage-account || exit $?
+if kubectl --namespace=ltp get serviceaccount | grep -q "cluster-local-storage-account"; then
+    kubectl --namespace=ltp delete serviceaccount cluster-local-storage-account || exit $?
 fi
 
 popd > /dev/null

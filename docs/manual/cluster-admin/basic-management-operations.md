@@ -145,6 +145,43 @@ Here are some basic usage examples of `paictl`:
 
 If you want to change configuration of some services, please follow the steps of `service stop`, `config push` and `service start`.
 
+### Using a dedicated platform namespace
+
+LTP services and newly submitted jobs use the fixed namespace `ltp`. No namespace
+environment variable, configuration key or extra command-line option is required:
+
+```bash
+./paictl.py config push -p <config-folder> -m service
+./paictl.py service start
+./paictl.py config pull -o <backup-folder>
+```
+
+Configuration upload creates `ltp` if needed. The service updater, blob-storage PVC
+creation and application-token lookup also target `ltp`. Commands do not change
+the namespace of your kubeconfig context.
+
+System components, including device plugins and the Kubernetes dashboard, remain in
+`kube-system`. Authentication namespaces and `pai-storage` remain separate. CRDs,
+ClusterRoles and ClusterRoleBindings remain cluster-scoped; their ServiceAccount
+subjects point to `ltp`.
+
+Deploying this version does **not** move existing Kubernetes resources or data.
+For an existing cluster, schedule a maintenance window, stop new job submissions
+and drain running jobs, back up configuration, secrets and the database, then stop
+the old services using the previous version of the deployment tools targeting
+`default`. Rebuild images for
+the changed runtime components before starting services in `ltp`. Restore required
+namespaced secrets and recreate PVCs with a storage-specific migration plan;
+namespaced objects cannot be moved in place. Preserve underlying data and confirm
+the Pylon public IP/DNS configuration before replacing its LoadBalancer Service.
+Components using host ports and shared cluster-wide RBAC cannot safely run as two
+independent installations on the same cluster.
+
+Historical job records keep their original namespace; do not bulk-rewrite database
+snapshots. Verify login, job submission, logs, storage and monitoring in `ltp` before
+removing individually identified old LTP resources. Do not delete the `default`
+namespace or run service data-deletion commands as a migration shortcut.
+
 For example, if you want to customize webportal, you should modify the `webportal` section in `services-configuration.yaml`. Then use the following command to push the configuration and restart the webportal:
 
 ```bash

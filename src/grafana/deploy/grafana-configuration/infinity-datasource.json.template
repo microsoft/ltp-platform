@@ -11,10 +11,10 @@
   "isDefault": false,
   "jsonData": {
     "allowedHosts": [
-      "http://utilization-reporter-service.default.svc.cluster.local"
+      "http://utilization-reporter-service.ltp.svc.cluster.local"
     ],
     "customHealthCheckEnabled": true,
-    "customHealthCheckUrl": "http://utilization-reporter-service.default.svc.cluster.local/healthz",
+    "customHealthCheckUrl": "http://utilization-reporter-service.ltp.svc.cluster.local/healthz",
     "global_queries": []
   },
   "readOnly": false

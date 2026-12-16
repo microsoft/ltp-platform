@@ -21,4 +21,4 @@ set -e  # Exit on any error
 
 echo "Stopping Dashboard Data Backup service..."
 
-kubectl delete --ignore-not-found --now deployment/dashboard-data-backup
+kubectl --namespace=ltp delete --ignore-not-found --now deployment/dashboard-data-backup

@@ -7,7 +7,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: cluster-local-storage-worker-ds
-  namespace: default
+  namespace: ltp
 spec:
   selector:
     matchLabels:

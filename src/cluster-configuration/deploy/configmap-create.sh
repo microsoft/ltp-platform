@@ -17,15 +17,15 @@
 # DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-kubectl create configmap  host-configuration --from-file=host-configuration/ --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
-kubectl create configmap  docker-credentials --from-file=docker-credentials/ --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
-kubectl create configmap  gpu-configuration --from-file=gpu-configuration/ --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
-kubectl create configmap  pai-version --from-file=../../../version/PAI.VERSION --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
-kubectl create configmap  k8s-version --from-file=../../../version/K8S.VERSION --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap  host-configuration --from-file=host-configuration/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap  docker-credentials --from-file=docker-credentials/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap  gpu-configuration --from-file=gpu-configuration/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap  pai-version --from-file=../../../version/PAI.VERSION --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap  k8s-version --from-file=../../../version/K8S.VERSION --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
 
-kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\t"}{.metadata.name}{"\n"}{end}' \
-  | kubectl create configmap k8s-etc-hosts --from-file=k8s-etc-hosts.txt=/dev/stdin --dry-run=client -o yaml \
-  | kubectl apply -f - || exit $?
+kubectl --namespace=ltp get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\t"}{.metadata.name}{"\n"}{end}' \
+  | kubectl --namespace=ltp create configmap k8s-etc-hosts --from-file=k8s-etc-hosts.txt=/dev/stdin --dry-run=client -o yaml \
+  | kubectl --namespace=ltp apply -f - || exit $?
 
 {
   cat <<'EOF'
@@ -38,13 +38,13 @@ data:
   hosts.override: |
     hosts {
 EOF
-  kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{.metadata.name}{"\n"}{end}' \
+  kubectl --namespace=ltp get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{.metadata.name}{"\n"}{end}' \
     | awk 'NF { printf "        %s\n", $0 }'
   cat <<'EOF'
         fallthrough
     }
 EOF
-} | kubectl apply -f -
+} | kubectl --namespace=kube-system apply -f - || exit $?
 
 # Restart CoreDNS to apply the changes
-kubectl -n kube-system rollout restart deployment coredns || exit $?
+kubectl --namespace=kube-system rollout restart deployment coredns || exit $?

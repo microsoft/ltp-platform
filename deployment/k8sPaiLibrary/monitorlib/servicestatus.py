@@ -34,10 +34,11 @@ def is_service_ready(servicename):
     v1 = client.CoreV1Api()
 
     try:
-        pod_list = v1.list_pod_for_all_namespaces(
+        pod_list = v1.list_namespaced_pod(
+            namespace="ltp",
             label_selector=label_selector_str, watch=False)
     except ApiException as e:
-        print("Exception when calling CoreV1Api->list_pod_for_all_namespaces: %s\n" % e)
+        print("Exception when calling CoreV1Api->list_namespaced_pod: %s\n" % e)
         sys.exit(1)
 
     if len(pod_list.items) == 0:
@@ -65,10 +66,11 @@ def pod_is_ready_or_not(label_key, label_value):
     v1 = client.CoreV1Api()
 
     try:
-        pod_list = v1.list_pod_for_all_namespaces(
+        pod_list = v1.list_namespaced_pod(
+            namespace="ltp",
             label_selector=label_selector_str, watch=False)
     except ApiException as e:
-        print("Exception when calling CoreV1Api->list_pod_for_all_namespaces: %s\n" % e)
+        print("Exception when calling CoreV1Api->list_namespaced_pod: %s\n" % e)
         return False
 
     if len(pod_list.items) == 0:

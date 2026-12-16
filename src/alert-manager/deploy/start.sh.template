@@ -22,12 +22,12 @@ pushd $(dirname "$0") > /dev/null
 # create configmap for alert-templates
 {% if cluster_cfg["alert-manager"]["alert-handler"]["configured"] -%}
 {% if 'email-admin' in cluster_cfg["alert-manager"]["actions-available"] -%}
-kubectl create configmap alert-templates \
+kubectl --namespace=ltp create configmap alert-templates \
 {% for template in cluster_cfg["alert-manager"]["alert-handler"]["email-configs"]["templates"] -%}
 --from-file={{ template }}-html.ejs=alert-templates/{{ template }}/html.ejs \
 --from-file={{ template }}-subject.ejs=alert-templates/{{ template }}/subject.ejs \
 {% endfor -%}
---dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+--dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
 {% endif -%}
 {% endif -%}
 
@@ -37,7 +37,7 @@ kubectl create configmap alert-templates \
 mkdir -p icm-certs/
 cp {{ cluster_cfg["alert-manager"]["node-recycler"]["icm"]["crt_path"] }} icm-certs/
 cp {{ cluster_cfg["alert-manager"]["node-recycler"]["icm"]["key_path"] }} icm-certs/
-kubectl create configmap icm-certs --from-file=icm-certs/ --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap icm-certs --from-file=icm-certs/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
 {% endif -%}
 {% endif -%}
 
@@ -45,25 +45,25 @@ kubectl create configmap icm-certs --from-file=icm-certs/ --dry-run=client -o ya
 {% if cluster_cfg['authentication']['OIDC']
    and cluster_cfg['authentication'].get('AAD', {}).get('certificate')
    and cluster_cfg['authentication']['AAD'].get('credentialType') in [none, 'certificate'] %}
-kubectl create configmap oidc-cert \
+kubectl --namespace=ltp create configmap oidc-cert \
     --from-file="public.crt"={{ cluster_cfg['authentication']['AAD']['certificate']['certPath'] }} \
-    --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+    --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
 {% endif %}
-kubectl apply --overwrite=true -f alert-manager-cert-expiration-check-cronjob.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f alert-manager-cert-expiration-check-cronjob.yaml || exit $?
 {% endif %}
 
-kubectl apply --overwrite=true -f rbac.yaml || exit $?
-kubectl apply --overwrite=true -f redis-configmap.yaml || exit $?
-kubectl apply --overwrite=true -f redis-deployment.yaml || exit $?
-kubectl apply --overwrite=true -f redis-service.yaml || exit $?
-kubectl apply --overwrite=true -f detector-patterns-configmap.yaml || exit $?
-kubectl apply --overwrite=true -f monitor-specs-configmap.yaml || exit $?
-kubectl apply --overwrite=true -f alert-manager-configmap.yaml || exit $?
-kubectl apply --overwrite=true -f alert-manager-deployment.yaml || exit $?
-kubectl apply --overwrite=true -f alert-manager-cert-expiration-check-cronjob.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f rbac.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f redis-configmap.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f redis-deployment.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f redis-service.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f detector-patterns-configmap.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f monitor-specs-configmap.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f alert-manager-configmap.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f alert-manager-deployment.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f alert-manager-cert-expiration-check-cronjob.yaml || exit $?
 {% if cluster_cfg["alert-manager"]["cluster-utilization"]["configured"] -%}
-kubectl apply --overwrite=true -f alert-manager-cronjob.yaml || exit $?
-kubectl apply --overwrite=true -f alert-manager-abnormal-detector.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f alert-manager-cronjob.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f alert-manager-abnormal-detector.yaml || exit $?
 {% endif -%}
 
 sleep 10

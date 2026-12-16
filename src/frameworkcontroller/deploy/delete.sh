@@ -19,14 +19,14 @@
 
 pushd $(dirname "$0") > /dev/null
 
-until [[ $(kubectl get frameworks | wc -l) -eq 0 ]]; do
+until [[ $(kubectl --namespace=ltp get frameworks | wc -l) -eq 0 ]]; do
     echo 'Trying to delete all frameworks ...'
-    kubectl delete --all frameworks
+    kubectl --namespace=ltp delete --all frameworks
     sleep 5
 done
 
-if kubectl get crd | grep -q 'frameworks.frameworkcontroller.microsoft.com'; then
-    kubectl delete customresourcedefinitions frameworks.frameworkcontroller.microsoft.com || exit $?
+if kubectl --namespace=ltp get crd | grep -q 'frameworks.frameworkcontroller.microsoft.com'; then
+    kubectl --namespace=ltp delete customresourcedefinitions frameworks.frameworkcontroller.microsoft.com || exit $?
 fi
 
 /bin/bash stop.sh || exit $?

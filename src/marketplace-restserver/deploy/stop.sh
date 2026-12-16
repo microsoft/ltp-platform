@@ -3,4 +3,4 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-kubectl delete --ignore-not-found --now "daemonset/marketplace-restserver-ds"
+kubectl --namespace=ltp delete --ignore-not-found --now "daemonset/marketplace-restserver-ds"

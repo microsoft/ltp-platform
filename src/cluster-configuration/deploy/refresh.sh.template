@@ -20,14 +20,19 @@
 pushd $(dirname "$0") > /dev/null
 
 echo "refresh secret for k8s cluster"
-kubectl apply -f secret.yaml
+{% if cluster_cfg['cluster']['docker-registry']['secret-name'] %}
+sed "s/%NAMESPACE%/ltp/g" secret.yaml \
+  | kubectl --namespace=ltp apply -f - || exit $?
+sed "s/%NAMESPACE%/kube-system/g" secret.yaml \
+  | kubectl --namespace=kube-system apply -f - || exit $?
+{% endif %}
 
 echo "refresh host-configuration"
-kubectl create configmap host-configuration --from-file=host-configuration/ --dry-run=client -o yaml | kubectl apply -f - || exit $?
+kubectl --namespace=ltp create configmap host-configuration --from-file=host-configuration/ --dry-run=client -o yaml | kubectl --namespace=ltp apply -f - || exit $?
 echo "refresh docker-credentials"
-kubectl create configmap docker-credentials --from-file=docker-credentials/ --dry-run=client -o yaml | kubectl apply -f - || exit $?
+kubectl --namespace=ltp create configmap docker-credentials --from-file=docker-credentials/ --dry-run=client -o yaml | kubectl --namespace=ltp apply -f - || exit $?
 echo "refresh gpu-configuration"
-kubectl create configmap gpu-configuration --from-file=gpu-configuration/ --dry-run=client -o yaml | kubectl apply -f - || exit $?
+kubectl --namespace=ltp create configmap gpu-configuration --from-file=gpu-configuration/ --dry-run=client -o yaml | kubectl --namespace=ltp apply -f - || exit $?
 
 echo "update coredns-custom configmap and restart coredns"
 {
@@ -41,22 +46,22 @@ data:
   hosts.override: |
     hosts {
 EOF
-  kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{.metadata.name}{"\n"}{end}' \
+  kubectl --namespace=ltp get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{.metadata.name}{"\n"}{end}' \
     | awk 'NF { printf "        %s\n", $0 }'
   cat <<'EOF'
         fallthrough
     }
 EOF
-} | kubectl apply -f -
+} | kubectl --namespace=kube-system apply -f - || exit $?
 
 # Restart CoreDNS to apply the changes
-kubectl -n kube-system rollout restart deployment coredns || exit $?
+kubectl --namespace=kube-system rollout restart deployment coredns || exit $?
 
 echo "refresh k8s-etc-hosts"
-kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\t"}{.metadata.name}{"\n"}{end}' \
-  | kubectl create configmap k8s-etc-hosts --from-file=k8s-etc-hosts.txt=/dev/stdin --dry-run=client -o yaml \
-  | kubectl apply -f - || exit $?
-kubectl delete job write-etc-hosts --ignore-not-found
-kubectl apply -f write-etc-hosts.yaml || exit $?
+kubectl --namespace=ltp get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\t"}{.metadata.name}{"\n"}{end}' \
+  | kubectl --namespace=ltp create configmap k8s-etc-hosts --from-file=k8s-etc-hosts.txt=/dev/stdin --dry-run=client -o yaml \
+  | kubectl --namespace=ltp apply -f - || exit $?
+kubectl --namespace=ltp delete job write-etc-hosts --ignore-not-found
+kubectl --namespace=ltp apply -f write-etc-hosts.yaml || exit $?
 
 popd > /dev/null

@@ -126,7 +126,7 @@ def create_pvc_yaml(blob_name, output_file):
         'kind': 'PersistentVolumeClaim',
         'metadata': {
             'name': blob_name,
-            'namespace': 'default'
+            'namespace': 'ltp'
         },
         'spec': {
             'accessModes': ['ReadWriteMany'],

@@ -5,7 +5,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: docker-registry-cache
-  namespace: default
+  namespace: ltp
 spec:
   replicas: 1
   selector:

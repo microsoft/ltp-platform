@@ -7,12 +7,12 @@
 {% if cluster_cfg['cluster']['common']['cluster-local-storage'] == 'true' %}
 pushd $(dirname "$0") > /dev/null
 
-if kubectl get daemonset | grep -q "cluster-local-storage-worker-ds"; then
-    kubectl delete ds cluster-local-storage-worker-ds
+if kubectl --namespace=ltp get daemonset | grep -q "cluster-local-storage-worker-ds"; then
+    kubectl --namespace=ltp delete ds cluster-local-storage-worker-ds
 fi
 
-if kubectl get secret cluster-local-storage-ssh-keys >/dev/null 2>&1; then
-    kubectl delete secret cluster-local-storage-ssh-keys || exit $?
+if kubectl --namespace=ltp get secret cluster-local-storage-ssh-keys >/dev/null 2>&1; then
+    kubectl --namespace=ltp delete secret cluster-local-storage-ssh-keys || exit $?
 fi
 
 popd > /dev/null

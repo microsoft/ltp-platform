@@ -23,7 +23,7 @@ tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tool)
 
 
-def controller(service, namespace="default", kind="DaemonSet", name=None):
+def controller(service, namespace="ltp", kind="DaemonSet", name=None):
     return {"kind": kind, "service": service,
             "metadata": {"namespace": namespace, "name": name or service},
             "spec": {"selector": {"matchLabels": {"app": name or service}}},
@@ -68,7 +68,7 @@ if Path(sys.argv[0]).name == "paictl.py":
     if os.environ.get("NO_RESOURCE_UPDATE") != "1":
         state["resources"] = [item for item in state["resources"]
                               if not (item.get("service") == service
-                                      and item["metadata"]["namespace"] == "default")]
+                                      and item["metadata"]["namespace"] == "ltp")]
         if action == "start":
             state["resources"].extend(copy.deepcopy(
                 json.loads(Path(os.environ["FAKE_TARGETS"]).read_text()).get(service, [])))

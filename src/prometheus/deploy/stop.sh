@@ -28,5 +28,5 @@ clusterrole/prometheus-node-discovery
 "
 
 for instance in ${INSTANCES}; do
-  kubectl delete --ignore-not-found --now ${instance} || exit $?
+  kubectl --namespace=ltp delete --ignore-not-found --now ${instance} || exit $?
 done

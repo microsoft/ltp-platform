@@ -468,6 +468,7 @@ const convertTaskAttempt = async (
   ports,
   attemptState, // attempt level info
   attemptStatus,
+  namespace = 'ltp',
 ) => {
   // get containerPorts
   const containerPorts = getContainerPorts(
@@ -476,7 +477,7 @@ const convertTaskAttempt = async (
     attemptStatus.podUID,
   );
   // get affinity group name
-  const affinityGroupName = `default/${attemptStatus.podName}`;
+  const affinityGroupName = `${namespace}/${attemptStatus.podName}`;
   // get container gpus
   const containerGpus = await getContainerGpus(true, attemptStatus.podName);
 
@@ -575,6 +576,7 @@ const convertToTaskDetail = async (
       ports,
       lastTaskAttemptState,
       lastTaskAttemptStatus,
+      attemptFramework.metadata.namespace,
     ),
   );
 
@@ -589,6 +591,7 @@ const convertToTaskDetail = async (
         ports,
         taskHistory.status.state,
         taskHistory.status.attemptStatus,
+        attemptFramework.metadata.namespace,
       ),
     );
   }

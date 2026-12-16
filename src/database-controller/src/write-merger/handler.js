@@ -70,7 +70,7 @@ async function postWatchEvents(req, res, next) {
           logger.warn(
             `Framework ${frameworkName} appears in API server, and it is not in database. Delete it since retain mode is off.`,
           );
-          silentDeleteFramework(frameworkName);
+          silentDeleteFramework(frameworkName, req.body.metadata.namespace);
         }
       } else {
         // Database has the corresponding framework.

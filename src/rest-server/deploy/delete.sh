@@ -22,28 +22,28 @@ pushd $(dirname "$0") > /dev/null
 /bin/bash stop.sh || exit $?
 
 echo "Delete pai-user namespace"
-if kubectl get namespace | grep -q "pai-user "; then
-    kubectl delete ns pai-user || exit $?
+if kubectl --namespace=ltp get namespace | grep -q "pai-user "; then
+    kubectl --namespace=ltp delete ns pai-user || exit $?
 fi
 
 echo "Delete pai-user-v2 namespace"
-if kubectl get namespace | grep -q "pai-user-v2 "; then
-    kubectl delete ns pai-user-v2 || exit $?
+if kubectl --namespace=ltp get namespace | grep -q "pai-user-v2 "; then
+    kubectl --namespace=ltp delete ns pai-user-v2 || exit $?
 fi
 
 echo "Delete pai-group namespace"
-if kubectl get namespace | grep -q "pai-group "; then
-    kubectl delete ns pai-group || exit $?
+if kubectl --namespace=ltp get namespace | grep -q "pai-group "; then
+    kubectl --namespace=ltp delete ns pai-group || exit $?
 fi
 
 echo "Delete pai-storage namespace"
-if kubectl get namespace | grep -q "pai-storage "; then
-    kubectl delete ns pai-storage || exit $?
+if kubectl --namespace=ltp get namespace | grep -q "pai-storage "; then
+    kubectl --namespace=ltp delete ns pai-storage || exit $?
 fi
 
 echo "Delete pai-user-token namespace"
-if kubectl get namespace | grep -q "pai-user-token "; then
-    kubectl delete ns pai-user-token || exit $?
+if kubectl --namespace=ltp get namespace | grep -q "pai-user-token "; then
+    kubectl --namespace=ltp delete ns pai-user-token || exit $?
 fi
 
 

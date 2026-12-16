@@ -59,7 +59,8 @@ function generateClusterEventUpdate(snapshot, type, reason, message) {
     apiVersion: 'v1',
     metadata: {
       name: `db-controller-event-for-${frameworkName}`,
-      namespace: 'default',
+      namespace:
+        _.get(snapshot.getSnapshot(), 'metadata.namespace') || 'ltp',
       uid: uuidv4(),
       creationTimestamp: date,
     },

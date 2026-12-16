@@ -20,8 +20,8 @@
 {%- if cluster_cfg['cluster']['common']['dshuttle'] == 'true' %}
 pushd $(dirname "$0") > /dev/null
 
-if kubectl get daemonset | grep -q "dshuttle-worker"; then
-    kubectl delete daemonset dshuttle-worker || exit $?
+if kubectl --namespace=ltp get daemonset | grep -q "dshuttle-worker"; then
+    kubectl --namespace=ltp delete daemonset dshuttle-worker || exit $?
 fi
 
 popd > /dev/null

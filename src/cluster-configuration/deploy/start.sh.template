@@ -24,26 +24,26 @@ pushd $(dirname "$0") > /dev/null
 
 # Deploy pai-secret if secret-name is configured
 {% if cluster_cfg['cluster']['docker-registry']['secret-name'] %}
-cp secret.yaml secret-default.yaml
-sed  -i "s/%NAMESPACE%/default/g" secret-default.yaml
-kubectl apply --overwrite=true -f secret-default.yaml || exit $?
-rm -rf secret-default.yaml
+cp secret.yaml secret-ltp.yaml
+sed  -i "s/%NAMESPACE%/ltp/g" secret-ltp.yaml
+kubectl --namespace=ltp apply --overwrite=true -f secret-ltp.yaml || exit $?
+rm -rf secret-ltp.yaml
 
 cp secret.yaml secret-system.yaml
 sed  -i "s/%NAMESPACE%/kube-system/g" secret-system.yaml
-kubectl apply --overwrite=true -f secret-system.yaml || exit $?
+kubectl --namespace=kube-system apply --overwrite=true -f secret-system.yaml || exit $?
 rm -rf secret-system.yaml
 {% endif %}
 
 # Create priorityClass for PAI daemon
-kubectl apply --overwrite=true -f priority-class.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f priority-class.yaml || exit $?
 
 # Amend /etc/hosts for master node
-kubectl apply -f write-etc-hosts.yaml || exit $?
+kubectl --namespace=ltp apply -f write-etc-hosts.yaml || exit $?
 
 # Add `pai-master`, `pai-worker`, `pai-storage` label to corresponding nodes and remove irrelant labels
 # Skip nodes that no longer exist in the cluster to avoid deploy failure
-all_nodes=$(kubectl get nodes -o custom-columns=NAME:.metadata.name --no-headers) || exit $?
+all_nodes=$(kubectl --namespace=ltp get nodes -o custom-columns=NAME:.metadata.name --no-headers) || exit $?
 existing_nodes=""
 
 {%- for host in cluster_cfg['layout']['machine-list'] %}
@@ -60,48 +60,48 @@ fi
     {%- set hostname = cluster_cfg['layout']['machine-list'][host]['hostname'] %}
 if printf '%s' "$existing_nodes" | grep -Fxq "{{ hostname }}"; then
     {%- if 'pai-master' in cluster_cfg['layout']['machine-list'][host] and cluster_cfg['layout']['machine-list'][host]['pai-master'] == 'true' %}
-echo "kubectl label --overwrite=true nodes {{ hostname }} pai-master=true pai-worker=false || exit \$?"
+echo "kubectl --namespace=ltp label --overwrite=true nodes {{ hostname }} pai-master=true pai-worker=false || exit \$?"
     {%- else %}
-echo "kubectl label nodes {{ hostname }} pai-master- || exit \$?"
+echo "kubectl --namespace=ltp label nodes {{ hostname }} pai-master- || exit \$?"
     {%- endif %}
 
     {%- if 'pai-worker' in cluster_cfg['layout']['machine-list'][host] and cluster_cfg['layout']['machine-list'][host]['pai-worker'] == 'true' %}
-echo "kubectl label --overwrite=true nodes {{ hostname }} pai-worker=true || exit \$?"
+echo "kubectl --namespace=ltp label --overwrite=true nodes {{ hostname }} pai-worker=true || exit \$?"
         {%- set machine_type = cluster_cfg['layout']['machine-list'][host]['machine-type'] %}
         {%- if machine_type in cluster_cfg['layout']['machine-sku'] and 'computing-device' in cluster_cfg['layout']['machine-sku'][machine_type] %}
             {%- set device_type = cluster_cfg['layout']['machine-sku'][machine_type]['computing-device']['type'] %}
             {%- if device_type == 'nvidia.com/gpu' %}
-echo "kubectl label --overwrite=true nodes {{ hostname }} vendor=nvidia || exit \$?"
+echo "kubectl --namespace=ltp label --overwrite=true nodes {{ hostname }} vendor=nvidia || exit \$?"
             {%- elif device_type == 'amd.com/gpu' %}
-echo "kubectl label --overwrite=true nodes {{ hostname }} vendor=amd || exit \$?"
+echo "kubectl --namespace=ltp label --overwrite=true nodes {{ hostname }} vendor=amd || exit \$?"
             {%- else %}
-echo "kubectl label --overwrite=true nodes {{ hostname }} vendor=unknown || exit \$?"
+echo "kubectl --namespace=ltp label --overwrite=true nodes {{ hostname }} vendor=unknown || exit \$?"
             {%- endif %}
         {%- else %}
-echo "kubectl label --overwrite=true nodes {{ hostname }} vendor=cpu || exit \$?"
+echo "kubectl --namespace=ltp label --overwrite=true nodes {{ hostname }} vendor=cpu || exit \$?"
         {%- endif %}
     {%- else %}
-echo "kubectl label nodes {{ hostname }} pai-worker- || exit \$?"
+echo "kubectl --namespace=ltp label nodes {{ hostname }} pai-worker- || exit \$?"
     {%- endif %}
 
     {%- if cluster_cfg['layout']['machine-list'][host].get('pai-ib') == 'true' %}
-echo "kubectl label --overwrite=true nodes {{ hostname }} pai-ib=true || exit \$?"
+echo "kubectl --namespace=ltp label --overwrite=true nodes {{ hostname }} pai-ib=true || exit \$?"
     {%- else %}
-echo "kubectl label nodes {{ hostname }} pai-ib- || exit \$?"
+echo "kubectl --namespace=ltp label nodes {{ hostname }} pai-ib- || exit \$?"
     {%- endif %}
 
     {%- if 'pai-storage' in cluster_cfg['layout']['machine-list'][host] and cluster_cfg['layout']['machine-list'][host]['pai-storage'] == 'true' %}
-echo "kubectl label --overwrite=true nodes {{ hostname }} pai-storage=true || exit \$?"
+echo "kubectl --namespace=ltp label --overwrite=true nodes {{ hostname }} pai-storage=true || exit \$?"
     {%- else %}
-echo "kubectl label nodes {{ hostname }} pai-storage- || exit \$?"
+echo "kubectl --namespace=ltp label nodes {{ hostname }} pai-storage- || exit \$?"
     {%- endif %}
 fi
 {%- endfor %}
 ) | parallel || exit $?
 
 # create pai-storage namespace
-if ! kubectl get namespace | grep -q "pai-storage" ; then
-    kubectl create namespace pai-storage || exit $?
+if ! kubectl --namespace=ltp get namespace | grep -q "pai-storage" ; then
+    kubectl --namespace=ltp create namespace pai-storage || exit $?
 fi
 
 popd > /dev/null

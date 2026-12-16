@@ -160,7 +160,11 @@ func (gc *GarbageCollector) removeOrphanSecrets(ctx context.Context) int {
 		_, exist := gc.frameworkExistMap[frameworkName]
 		if !exist {
 			klog.Infof("Delete orphan secret %v", s.Name)
-			err := gc.k8sClient.deleteSecret(ctx, "default", s.Name)
+			namespace := s.Namespace
+			if namespace == "" {
+				namespace = "ltp"
+			}
+			err := gc.k8sClient.deleteSecret(ctx, namespace, s.Name)
 			if err != nil {
 				klog.Warningf("Failed to delete priority class, err: %v", err)
 			} else {
@@ -172,9 +176,9 @@ func (gc *GarbageCollector) removeOrphanSecrets(ctx context.Context) int {
 }
 
 func (gc *GarbageCollector) collect(ctx context.Context) {
-	namespace := "default"
 	gc.frameworkExistMap, gc.priorityClasses, gc.secrets = make(map[string]bool), nil, nil
-	fList, err := gc.k8sClient.listFrameworks(ctx, namespace)
+	// Priority classes are cluster-scoped; protect jobs in every namespace.
+	fList, err := gc.k8sClient.listFrameworks(ctx, "")
 	if err != nil {
 		klog.Warningf("Failed to get frameworks, err: %v", err)
 		return
@@ -192,7 +196,7 @@ func (gc *GarbageCollector) collect(ctx context.Context) {
 	}
 
 	var sList *v1.SecretList
-	sList, err = gc.k8sClient.listSecrets(ctx, namespace)
+	sList, err = gc.k8sClient.listSecrets(ctx, "ltp")
 	if err != nil {
 		klog.Warningf("Failed to get secrets from, err %v", err)
 	} else {

@@ -22,5 +22,5 @@
 INSTANCES="daemonset/node-exporter"
 
 for instance in ${INSTANCES}; do
-  kubectl delete --ignore-not-found --now ${instance}
+  kubectl --namespace=ltp delete --ignore-not-found --now ${instance}
 done

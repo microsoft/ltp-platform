@@ -41,7 +41,7 @@ def get_api_resources(apps_v1_api):
     return api_resources
 
 
-def delete_resource(apps_v1_api, api_resource, name, namespace='default'):
+def delete_resource(apps_v1_api, api_resource, name, namespace='ltp'):
     api_resources = get_api_resources(apps_v1_api)
     body = client.V1DeleteOptions(
         propagation_policy='Foreground',
@@ -68,7 +68,8 @@ def main():
     parser.add_argument('--operation', help='operation type')
     parser.add_argument('--resource', help='api resource type')
     parser.add_argument('--name', help='resource name')
-    parser.add_argument('--namespace', help='resource namespace', default='default')
+    parser.add_argument('--namespace', help='resource namespace',
+                        default='ltp')
     args = parser.parse_args()
 
     config.load_kube_config()

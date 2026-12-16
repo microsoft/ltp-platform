@@ -28,7 +28,7 @@ const cleanTTL24HJobs = () => {
   const k8sApi = kc.makeApiClient(k8s.BatchV1Api);
   k8sApi
     .listNamespacedJob({
-      namespace: 'default',
+      namespace: 'ltp',
       labelSelector: 'created-by=alert-handler,time-to-live=24h'}
     )
     .then((response) => {
@@ -43,7 +43,7 @@ const cleanTTL24HJobs = () => {
           k8sApi
             .deleteNamespacedJob({
               name: jobName,
-              namespace: 'default'})
+              namespace: 'ltp'})
             .then((response) => {
               logger.info(`Successfully deleted job ${jobName}`);
             })

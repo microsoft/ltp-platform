@@ -19,7 +19,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: hivedscheduler-config
-  namespace: default
+  namespace: ltp
 data:
 {%- for vc in cluster_cfg['hivedscheduler']['structured-config']['virtualClusters'] %}
   hivedscheduler-ds-{{ vc }}.yaml: |

@@ -18,26 +18,26 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-kubectl delete --ignore-not-found --now configmap/alert-templates
-kubectl delete --ignore-not-found --now configmap/alertmanager
-kubectl delete --ignore-not-found --now configmap/redis-config
-kubectl delete --ignore-not-found --now configmap/monitor-specs-config
-kubectl delete --ignore-not-found --now configmap/detector-patterns-config
-kubectl delete --ignore-not-found --now deployment/alertmanager
-kubectl delete --ignore-not-found --now deployment/redis
-kubectl delete --ignore-not-found --now service/redis
-kubectl delete --ignore-not-found --now cronjob/cluster-utilization
-kubectl delete --ignore-not-found --now cronjob/cert-expiration-checker
-kubectl delete --ignore-not-found --now cronjob/abnormal-detector
+kubectl --namespace=ltp delete --ignore-not-found --now configmap/alert-templates
+kubectl --namespace=ltp delete --ignore-not-found --now configmap/alertmanager
+kubectl --namespace=ltp delete --ignore-not-found --now configmap/redis-config
+kubectl --namespace=ltp delete --ignore-not-found --now configmap/monitor-specs-config
+kubectl --namespace=ltp delete --ignore-not-found --now configmap/detector-patterns-config
+kubectl --namespace=ltp delete --ignore-not-found --now deployment/alertmanager
+kubectl --namespace=ltp delete --ignore-not-found --now deployment/redis
+kubectl --namespace=ltp delete --ignore-not-found --now service/redis
+kubectl --namespace=ltp delete --ignore-not-found --now cronjob/cluster-utilization
+kubectl --namespace=ltp delete --ignore-not-found --now cronjob/cert-expiration-checker
+kubectl --namespace=ltp delete --ignore-not-found --now cronjob/abnormal-detector
 
-if kubectl get clusterrolebinding | grep -q "alert-manager-role-binding"; then
-    kubectl delete clusterrolebinding alert-manager-role-binding || exit $?
+if kubectl --namespace=ltp get clusterrolebinding | grep -q "alert-manager-role-binding"; then
+    kubectl --namespace=ltp delete clusterrolebinding alert-manager-role-binding || exit $?
 fi
 
-if kubectl get clusterrole | grep "alert-manager-role"; then
-    kubectl delete clusterrole alert-manager-role || exit $?
+if kubectl --namespace=ltp get clusterrole | grep "alert-manager-role"; then
+    kubectl --namespace=ltp delete clusterrole alert-manager-role || exit $?
 fi
 
-if kubectl get serviceaccount | grep -q "alert-manager-account"; then
-    kubectl delete serviceaccount alert-manager-account || exit $?
+if kubectl --namespace=ltp get serviceaccount | grep -q "alert-manager-account"; then
+    kubectl --namespace=ltp delete serviceaccount alert-manager-account || exit $?
 fi

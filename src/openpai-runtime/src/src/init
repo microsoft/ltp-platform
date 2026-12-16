@@ -146,7 +146,7 @@ else
     set -- -k -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
   fi
   curl -s "$@" \
-    $KUBE_APISERVER_ADDRESS/apis/frameworkcontroller.microsoft.com/v1/namespaces/default/frameworks/$FC_FRAMEWORK_NAME > framework.json
+    "$KUBE_APISERVER_ADDRESS/apis/frameworkcontroller.microsoft.com/v1/namespaces/${FC_FRAMEWORK_NAMESPACE:-ltp}/frameworks/$FC_FRAMEWORK_NAME" > framework.json
 fi
 
 # error spec

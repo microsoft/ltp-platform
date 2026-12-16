@@ -28,6 +28,7 @@ template-list:
   - docker-credentials/config.json
   - stop.sh
   - start.sh
+  - refresh.sh
 
 start-script: start.sh
 stop-script: stop.sh

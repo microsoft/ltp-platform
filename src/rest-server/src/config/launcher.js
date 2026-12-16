@@ -119,10 +119,10 @@ if (launcherType === 'k8s') {
     healthCheckPath: () => {
       return `/apis/${launcherConfig.apiVersion}`;
     },
-    frameworksPath: (namespace = 'default') => {
+    frameworksPath: (namespace = 'ltp') => {
       return `/apis/${launcherConfig.apiVersion}/namespaces/${namespace}/frameworks`;
     },
-    frameworkPath: (frameworkName, namespace = 'default') => {
+    frameworkPath: (frameworkName, namespace = 'ltp') => {
       return `/apis/${launcherConfig.apiVersion}/namespaces/${namespace}/frameworks/${frameworkName}`;
     },
     priorityClassesPath: () => {
@@ -131,13 +131,13 @@ if (launcherType === 'k8s') {
     priorityClassPath: (priorityClassName) => {
       return `/apis/scheduling.k8s.io/v1/priorityclasses/${priorityClassName}`;
     },
-    secretsPath: (namespace = 'default') => {
+    secretsPath: (namespace = 'ltp') => {
       return `/api/v1/namespaces/${namespace}/secrets`;
     },
-    secretPath: (secretName, namespace = 'default') => {
+    secretPath: (secretName, namespace = 'ltp') => {
       return `/api/v1/namespaces/${namespace}/secrets/${secretName}`;
     },
-    podPath: (podName, namespace = 'default') => {
+    podPath: (podName, namespace = 'ltp') => {
       return `/api/v1/namespaces/${namespace}/pods/${podName}`;
     },
     logServer: process.env.LOG_SERVER,

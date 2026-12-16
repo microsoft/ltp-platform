@@ -80,7 +80,7 @@ const fetchPAIVersion = async () => {
   logger.info(`[${logId}] ${new Date(startTime).toISOString()} - Starting to fetch PAI version`);
   
   const res = await client.get(
-    '/api/v1/namespaces/default/configmaps/pai-version',
+    '/api/v1/namespaces/ltp/configmaps/pai-version',
   );
 
   const endTime = Date.now();

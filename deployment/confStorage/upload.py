@@ -23,6 +23,9 @@ import logging.config
 
 from . import conf_storage_util
 from ..paiLibrary.common import file_handler
+from ..paiLibrary.common import kubernetes_handler
+from kubernetes import client
+from kubernetes.client.rest import ApiException
 from ..utility import pai_version
 
 
@@ -106,6 +109,13 @@ class UploadConfiguration:
 
 
     def run(self):
+        api = kubernetes_handler.get_kubernetes_corev1api(self.KUBE_CONFIG_DEFAULT_LOCATION)
+        try:
+            api.read_namespace("ltp")
+        except ApiException as error:
+            if error.status != 404:
+                raise
+            api.create_namespace(client.V1Namespace(metadata=client.V1ObjectMeta(name="ltp")))
         self.check_cluster_id()
         pai_version.check_cluster_version()
         self.upload_latest_configuration()

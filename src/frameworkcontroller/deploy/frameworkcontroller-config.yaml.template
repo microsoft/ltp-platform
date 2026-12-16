@@ -19,7 +19,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: frameworkcontroller-config
-  namespace: default
+  namespace: ltp
 data:
   frameworkcontroller.yaml: |
     #kubeApiServerAddress: http://10.10.10.10:8080

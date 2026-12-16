@@ -21,7 +21,7 @@
 
 pushd $(dirname "$0") > /dev/null
 
-kubectl apply --overwrite=true -f node-exporter.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f node-exporter.yaml || exit $?
 
 
 sleep 10

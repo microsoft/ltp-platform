@@ -127,7 +127,7 @@ class TestManagedIdentityAuthentication(unittest.TestCase):
             "rest-server/deploy/rest-server.yaml.template"))["spec"]["template"]
         self.assertNotIn("serviceAccountName", pod["spec"])
         self.assertNotIn("azure.workload.identity/use", pod["metadata"]["labels"])
-        self.assertNotIn("kubectl annotate serviceaccount",
+        self.assertNotIn("annotate serviceaccount",
                          self.render("rest-server/deploy/start.sh.template"))
         self.cluster["cluster"]["common"]["k8s-rbac"] = "true"
         self.cluster["cluster"]["common"]["cluster-type"] = "yarn"
@@ -149,11 +149,11 @@ class TestManagedIdentityAuthentication(unittest.TestCase):
         self.assertNotIn("azure.workload.identity/use", pod["metadata"]["labels"])
         self.assertEqual(pod["spec"]["serviceAccountName"], "rest-server-account")
         script = self.render("rest-server/deploy/start.sh.template")
-        self.assertIn("kubectl annotate serviceaccount rest-server-account --namespace default", script)
+        self.assertIn('kubectl --namespace=ltp annotate serviceaccount rest-server-account', script)
         self.assertIn("azure.workload.identity/client-id-", script)
         self.assertIn("azure.workload.identity/tenant-id-", script)
         self.assertNotIn('azure.workload.identity/client-id="', script)
-        self.assertLess(script.index("kubectl annotate serviceaccount"),
+        self.assertLess(script.index("annotate serviceaccount"),
                         script.index("-f rest-server.yaml"))
 
     def test_managed_identity_does_not_distribute_certificates(self):
@@ -224,7 +224,7 @@ class TestManagedIdentityAuthentication(unittest.TestCase):
                     pod = yaml.safe_load(self.render(
                         "rest-server/deploy/rest-server.yaml.template"))["spec"]["template"]
                     self.assertNotIn("azure.workload.identity/use", pod["metadata"]["labels"])
-                    self.assertNotIn("kubectl annotate serviceaccount",
+                    self.assertNotIn("annotate serviceaccount",
                                      self.render("rest-server/deploy/start.sh.template"))
                     configmap_script = self.render("rest-server/deploy/configmap-create.sh.template")
                     checker = self.render(

@@ -686,7 +686,7 @@
             "type": "json",
             "source": "url",
             "format": "table",
-            "url": "http://utilization-reporter-service.default.svc.cluster.local/metrics?start_timestamp=$__from&end_timestamp=$__to",
+            "url": "http://utilization-reporter-service.ltp.svc.cluster.local/metrics?start_timestamp=$__from&end_timestamp=$__to",
             "url_options": {
               "method": "GET",
               "data": ""

@@ -23,22 +23,22 @@ echo "Call stop to stop all dshuttle-master pod first"
 /bin/bash stop.sh || exit $?
 
 echo "Create dshuttle-master-delete configmap for deleting data on the host"
-kubectl create configmap dshuttle-master-delete --from-file=dshuttle-master-delete/ --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap dshuttle-master-delete --from-file=dshuttle-master-delete/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
 
 echo "Create cleaner daemon"
-kubectl apply --overwrite=true -f delete.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f delete.yaml || exit $?
 sleep 5
 
 PYTHONPATH="../../../deployment" python -m  k8sPaiLibrary.monitorTool.check_pod_ready_status -w -k app -v delete-batch-job-dshuttle-master || exit $?
 
 echo "Dshuttle master clean job is done"
 echo "Delete dshuttle master cleaner daemon and configmap"
-if kubectl get daemonset | grep -q "delete-batch-job-dshuttle-master"; then
-    kubectl delete ds delete-batch-job-dshuttle-master || exit $?
+if kubectl --namespace=ltp get daemonset | grep -q "delete-batch-job-dshuttle-master"; then
+    kubectl --namespace=ltp delete ds delete-batch-job-dshuttle-master || exit $?
 fi
 
-if kubectl get configmap | grep -q "dshuttle-master-delete"; then
-    kubectl delete configmap dshuttle-master-delete || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "dshuttle-master-delete"; then
+    kubectl --namespace=ltp delete configmap dshuttle-master-delete || exit $?
 fi
 sleep 5
 

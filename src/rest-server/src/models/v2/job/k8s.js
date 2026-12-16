@@ -89,6 +89,7 @@ const convertTaskDetail = async (
   jobAttemptId,
   ports,
   frameworkName,
+  namespace = 'ltp',
 ) => {
   // get containerPorts
   const containerPorts = getContainerPorts(
@@ -97,7 +98,7 @@ const convertTaskDetail = async (
     taskStatus.attemptStatus.podUID,
   );
   // get affinity group name
-  const affinityGroupName = `default/${taskStatus.attemptStatus.podName}`;
+  const affinityGroupName = `${namespace}/${taskStatus.attemptStatus.podName}`;
   // get container gpus
   const containerGpus = null;
 
@@ -306,6 +307,7 @@ const convertFrameworkDetail = async (
             specifiedAttemptStatus.id,
             ports[taskRoleStatus.name],
             `${userName}~${jobName}`,
+            frameworkWithSpecifiedAttempt.metadata.namespace,
           ),
       ),
     );
@@ -789,6 +791,7 @@ const generateFrameworkDescription = (
     kind: 'Framework',
     metadata: {
       name: encodeName(frameworkName),
+      namespace: 'ltp',
       labels: {
         userName: jobInfo.userName,
         virtualCluster: jobInfo.virtualCluster,
@@ -919,7 +922,7 @@ const getK8sSecretDef = (
   name,
   data,
   type = 'Opaque',
-  namespace = 'default',
+  namespace = 'ltp',
 ) => {
   return {
     apiVersion: 'v1',

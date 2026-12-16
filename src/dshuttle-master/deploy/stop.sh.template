@@ -23,20 +23,20 @@ pushd $(dirname "$0") > /dev/null
 PYTHONPATH="../../../deployment" python -m k8sPaiLibrary.maintaintool.update_resource \
     --operation delete --resource statefulset --name dshuttle-master
 
-if kubectl get service | grep -q "dshuttle-service"; then
-    kubectl delete service dshuttle-service || exit $?
+if kubectl --namespace=ltp get service | grep -q "dshuttle-service"; then
+    kubectl --namespace=ltp delete service dshuttle-service || exit $?
 fi
 
-if kubectl get configmap | grep -q "dshuttle-config"; then
-    kubectl delete configmap dshuttle-config || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "dshuttle-config"; then
+    kubectl --namespace=ltp delete configmap dshuttle-config || exit $?
 fi
 
-if kubectl get configmap | grep -q "dshuttle-log-config"; then
-    kubectl delete configmap dshuttle-log-config || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "dshuttle-log-config"; then
+    kubectl --namespace=ltp delete configmap dshuttle-log-config || exit $?
 fi
 
-if kubectl get secret | grep -q "dshuttle-regcred"; then
-    kubectl delete secret dshuttle-regcred || exit $?
+if kubectl --namespace=ltp get secret | grep -q "dshuttle-regcred"; then
+    kubectl --namespace=ltp delete secret dshuttle-regcred || exit $?
 fi
 
 popd > /dev/null

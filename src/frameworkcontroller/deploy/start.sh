@@ -19,9 +19,9 @@
 
 pushd $(dirname "$0") > /dev/null
 
-kubectl apply --overwrite=true -f frameworkcontroller-config.yaml || exit $?
-kubectl apply --overwrite=true -f rbac.yaml || exit $?
-kubectl apply --overwrite=true -f frameworkcontroller.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f frameworkcontroller-config.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f rbac.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f frameworkcontroller.yaml || exit $?
 
 sleep 10
 # Wait until the service is ready.
