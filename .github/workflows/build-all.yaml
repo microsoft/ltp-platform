@@ -10,7 +10,7 @@ jobs:
   build:
     name: Build All
     runs-on: [self-hosted, linux, paicicd-build]
-    timeout-minutes: 120
+    timeout-minutes: 240
     if: github.ref == 'refs/heads/main'
     steps:
       - name: Checkout repository
