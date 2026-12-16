@@ -16,11 +16,15 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Checkout repository
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           submodules: false
           persist-credentials: false
+
+      - name: Remove leftover images and build cache
+        run: bash build/ci/cleanup.sh
 
       - name: Get changed services
         id: changes
@@ -57,3 +61,7 @@ jobs:
           if (( ${#remaining[@]} )); then
             python3 build/pai_build.py build -n -c build/ci -s "${remaining[@]}"
           fi
+
+      - name: Remove images and build cache
+        if: always() && steps.checkout.outcome == 'success'
+        run: bash build/ci/cleanup.sh
