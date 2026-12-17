@@ -166,6 +166,8 @@ ClusterRoles and ClusterRoleBindings remain cluster-scoped; their ServiceAccount
 subjects point to `ltp`.
 
 Deploying this version does **not** move existing Kubernetes resources or data.
+For supported Azure CSI deployments, follow the [single-run migration guide](../../../tools/migrateLtpNamespace.txt)
+**before** pushing configuration or creating target claims.
 For an existing cluster, schedule a maintenance window, stop new job submissions
 and drain running jobs, back up configuration, secrets and the database, then stop
 the old services using the previous version of the deployment tools targeting

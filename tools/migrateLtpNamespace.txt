@@ -1,0 +1,111 @@
+LTP namespace cutover — review before use
+=========================================
+
+Run from the namespace-aware checkout on Linux with Python 3.9+, kubectl,
+PyYAML, the Kubernetes Python client and the dependencies of both paictl versions.
+Use separate trusted, writable deployment checkouts: paictl renders scripts in
+place. --old-root must be the previous version deployed to default, not ltp.
+
+One invocation (replace all example names and paths):
+
+  python3 tools/migrateLtpNamespace.py --cluster-name MY_CLUSTER_ID \
+    --context MY_CONTEXT --old-root /opt/ltp-before-namespace \
+    --config /private/ltp-config --journal "$HOME/ltp-cutover-01.json" \
+    --pvc MY_JOB_INPUT_CLAIM --pvc MY_JOB_OUTPUT_CLAIM
+
+The cluster name is pai-cluster-id, not necessarily the kubeconfig context.
+Use the exact current context in ~/.kube/config with namespace default or unset.
+Do not switch contexts, edit either checkout, or change configuration mid-run.
+The config directory must contain config.yaml, layout.yaml and
+services-configuration.yaml prepared for the new deployment. Use a new journal
+path on the Linux filesystem outside the checkout. Add --plan for a read-only
+preview (it writes a local inventory; this preview is optional). No second
+execution is needed for a real run. Review all controller names, images, stop
+and start orders, target and skipped claims before confirming once.
+
+Scope and prerequisites
+-----------------------
+* Rehearse on a disposable equivalent cluster first. Use a maintenance window,
+  verified database/configuration/volume backups, the rebuilt namespace-ltp
+  images, a single operator and a stable ~/.kube/config. Freeze submissions,
+  drain Frameworks, suspend external reconcilers and exclude concurrent writers
+  throughout. A local file lock does not lock other hosts. Review old and new
+  service configuration for identical intended storage names and data paths.
+* The journal contains names, UIDs, owner references, phases and mount details,
+  not a full backup. No Secret contents are exported. Discovery requires list
+  access; unavailable APIs or missing permissions may block the plan. The
+  target must be absent or empty except for standard namespace defaults.
+* Only use with a dedicated LTP deployment. Review the updater names, selectors,
+  images, service accounts and declared PVCs. Unknown, scaled-down or managed
+  controllers and volumeClaimTemplates are rejected. Verify the local storage
+  settings (postgresql.db-remote-disk, prometheus.disk/blob, log-manager.remote_storage_pvc
+  and model-proxy.log_pvc) match the deployed mounts.
+  Controller-mounted PVCs are selected automatically. Supply each additional
+  LTP job PVC by repeating --pvc; unselected claims stay in default. This is
+  intentional: default can contain unrelated storage. Review source_claims.
+* Supports Bound, standalone, Retain Azure Disk and Azure Blob CSI volumes
+  without CSI Secret references. PostgreSQL and Prometheus require data disks,
+  not host paths. Does not migrate arbitrary Secrets, DNS,
+  or LoadBalancer public IPs. Arrange external dependencies
+  before the window; do not use if exact Pylon endpoint preservation requires
+  a separate cutover not already arranged. System, auth and pai-storage namespaces are not
+  migrated. Standard cluster-configuration startup updates node labels, CoreDNS,
+  the configured registry Secret in kube-system and shared cluster resources.
+  Ensure local certificates, registry settings and images are available. The
+  local storage worker regenerates SSH keys. Other external Secret references
+  are unsupported. REST requires existing pai-storage storage-server and
+  storage-config Secrets and the source AzCopy account and ConfigMap.
+* If azure-acr-identity or blob-access-pod-sa is present, select the correct
+  Azure CLI subscription before running. Allow identity and federation reads
+  and creation of new federated credentials. The plan records non-secret
+  Azure resource identifiers. It checks the cluster OIDC issuer and existing
+  bindings. If a source binding has a stale issuer, independently verify the
+  intended managed identity against your Azure deployment and supply its full
+  ARM resource ID with --identity-id (repeat per affected identity). This
+  authorizes a new trust relationship only for the current issuer in that
+  identity's resource group and checks the ACR client against the kubelet.
+  After confirmation it creates ltp accounts, the AzCopy ConfigMap
+  when applicable, and missing ltp bindings on the existing identities before
+  stopping any service. It does not remove default bindings or change kubelet
+  identity. Do not pre-run fresh-install bootstrap on the destination.
+  If preparation fails, inspect partial resources before retrying. After
+  federation propagation, verify private ACR pulls and an AzCopy job before
+  separately retiring unused old accounts and default federated credentials.
+* The three alert-manager schedules (abnormal-detector, cert-expiration-checker
+  and cluster-utilization) are stopped with their deployment and checked
+  after restart. Active or suspended schedules require review. Other CronJobs
+  are left untouched.
+
+Execution and recovery
+----------------------
+The script checks the source cluster ID, inventories default and builds a plan
+from active controller specs, paictl prerequisites and updater ordering. After
+confirmation it rechecks the plan, prepares the target config, checks controller
+UIDs and generations and calls the old paictl service stop in reverse order.
+Legacy scripts remove service-owned config, accounts and bindings by name;
+they have no atomic UID guards. Exclude all other writers. Config-only services
+are recreated without stopping them (old cluster-configuration stop would
+remove a shared kube-system Secret). The script waits for controllers to
+disappear and checks Pods and VolumeAttachments. It never calls service delete, deletes
+a PV, or deletes the namespace. Source service/config objects may remain.
+The updater's stop-only internal-storage initializer is not re-run.
+
+Each destination claim explicitly names the original PV. The pending target is
+created before deleting the old PVC. Once Released, the old PV claimRef is
+replaced atomically with the new claim UID, conditional on the old UID,
+resourceVersion, Retain policy and claimRef. The script requires Bound on both
+sides and matching references before starting the recorded services via the
+new paictl. It checks readiness and validates ServiceAccounts and binding
+subjects, including the runtime RoleBinding in pai-storage.
+It does not create new backing storage. Never force-remove protection finalizers.
+
+If the run stops, keep submissions frozen. Do not blindly retry, delete claims,
+or start both stacks. Compare journal events and recorded UIDs to live state.
+Before any claim release, the old deployment can be restored using its original
+tools/config after checking ownership. After any release, reconcile each claim
+with its original PV and backing data first. Recover manually from the recorded
+bindings or verified backups. The journal is evidence, not automatic rollback.
+Verify service endpoints, existing data, logs and a canary job before reopening.
+
+Offline checks (no kubectl or paictl calls):
+  python3 -B -m unittest discover -s tools/tests -p test_migrate_ltp_namespace.py -v

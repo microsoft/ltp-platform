@@ -3,7 +3,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-set -e
+set -eo pipefail
 if [ $# -lt 2 ]; then
   echo "Usage: $0 <resourceGroup> <storageIndentityName>"
   exit 1
@@ -25,16 +25,18 @@ if [ -z "$issueUrl" ]; then
   exit 1
 fi
 
-echo "Creating service account 'blob-access-pod-sa' in namespace 'default'..."
-kubectl create serviceaccount blob-access-pod-sa -n default
+kubectl create namespace ltp --dry-run=client -o yaml | kubectl apply -f -
+kubectl create serviceaccount blob-access-pod-sa -n ltp --dry-run=client -o yaml |
+  kubectl apply -n ltp -f -
 
 echo "Creating federated credential for the service account..."
 az identity federated-credential create \
-  --name blob-access-pod-federated-cred \
+  --name blob-access-pod-federated-cred-ltp \
   --identity-name "$storageIndentityName" \
   --resource-group "$resourceGroup" \
   --issuer "$issueUrl" \
-  --subject system:serviceaccount:default:blob-access-pod-sa
+  --subject system:serviceaccount:ltp:blob-access-pod-sa
 
-echo "Creating configmap 'blob-access-pod-identity' in namespace 'default' with storageIdentityId..."
-kubectl create configmap blob-access-pod-identity -n default --from-literal=storageIdentityId="$storageIdentityId"
+kubectl create configmap blob-access-pod-identity -n ltp \
+  --from-literal=storageIdentityId="$storageIdentityId" --dry-run=client -o yaml |
+  kubectl apply -n ltp -f -

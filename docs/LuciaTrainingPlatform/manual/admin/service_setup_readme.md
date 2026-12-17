@@ -94,7 +94,9 @@ You need to create all required resources in your cloud provider.
     az aks update --name aks-openpai --resource-group <rg_name> --attach-acr  /subscriptions/c8d60900-6fe3-4e3c-a626-63616f03478f/resourceGroups/openpai/providers/Microsoft.ContainerRegistry/registries/luciaopenai
     ```
 
-3. Configure a `contrib/kubespray/aks-pv.yaml` by referencing the `contrib/kubespray/aks-pv.yaml.example` file. These values should be aligned with the values in `contrib/aks/aks.bicepparam` 
+3. Configure a `contrib/kubespray/aks-pv.yaml` by referencing the `contrib/kubespray/aks-pv.yaml.template` file. These values should be aligned with the values in `contrib/aks/aks.bicepparam`.
+
+   These bootstrap steps provision new `ltp` resources. They do not move existing `default` claims or rebind PVs. For an existing cluster, see `tools/migrateLtpNamespace.txt` before provisioning. Reuse the existing managed identities and keep the old federated credentials until the cutover is verified. The ACR and AzCopy subjects are `system:serviceaccount:ltp:azure-acr-identity` and `system:serviceaccount:ltp:blob-access-pod-sa`. Kubelet image pulls still use the node identity.
 
 4. Run :
     ```bash

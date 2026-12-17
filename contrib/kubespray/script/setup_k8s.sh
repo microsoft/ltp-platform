@@ -3,7 +3,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-set -e
+set -eo pipefail
 
 script_path=$(dirname "$(readlink -f "$0")")
 echo "Script path: $script_path"
@@ -32,6 +32,7 @@ if [ ! -f "$pv_config_file" ]; then
   exit 1
 fi
 echo "Creating PVC and PV..."
+kubectl create namespace ltp --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f $pv_config_file
 kubectl apply -f $pvc_config_file
 

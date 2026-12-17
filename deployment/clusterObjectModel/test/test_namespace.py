@@ -21,6 +21,22 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 class TestPlatformNamespace(unittest.TestCase):
+    def test_aks_bootstrap(self):
+        aks = ROOT / 'contrib/aks'
+        account = yaml.safe_load((aks / 'k8s-deploy/wi-image-cred-provider.yaml').read_text())['metadata']
+        self.assertEqual(account['namespace'], 'ltp')
+        template = (aks / 'aks.bicep').read_text()
+        self.assertIn("subject: 'system:serviceaccount:ltp:" + account['name'] + "'", template)
+        self.assertLess(template.index('kubectl create namespace ltp'),
+                        template.index('kubectl apply -f ./wi-image-cred-provider.yaml'))
+        kubespray = ROOT / 'contrib/kubespray'
+        for claim in yaml.safe_load_all((kubespray / 'aks-pvc.yaml').read_text()):
+            self.assertEqual(claim['metadata']['namespace'], 'ltp')
+        script = (kubespray / 'script/setup_storage_identity.sh').read_text()
+        self.assertIn('serviceaccount blob-access-pod-sa -n ltp', script)
+        self.assertIn('system:serviceaccount:ltp:blob-access-pod-sa', script)
+        self.assertIn('configmap blob-access-pod-identity -n ltp', script)
+
     def test_configuration_targets_ltp_and_preserves_explicit_system_namespace(self):
         with patch.dict(os.environ, {'PAI_NAMESPACE': 'default'}), \
                 patch.object(kubernetes_handler, 'get_kubernetes_corev1api') as factory:
@@ -57,7 +73,7 @@ class TestPlatformNamespace(unittest.TestCase):
 
     def test_rbac_targets_platform_account_and_preserves_storage_scope(self):
         services = ('alert-manager', 'cluster-local-storage', 'database-controller',
-                    'frameworkcontroller', 'hivedscheduler', 'openpai-runtime',
+                    'frameworkcontroller', 'hivedscheduler', 'openpai-runtime', 'openpai-runtime/src',
                     'prometheus', 'rest-server', 'watchdog')
         for service in services:
             with self.subTest(service=service):

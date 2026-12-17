@@ -416,10 +416,11 @@ resource configAks 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = {
               echo $CILIUM_YAML | base64 -d > cni.yaml
               kubectl apply -f ./cni.yaml
 
-              echo $KUBE_PROXY_UNMANAGED_YAML | base64 -d > kube-proxy-unmanaged.yaml]
+              echo $KUBE_PROXY_UNMANAGED_YAML | base64 -d > kube-proxy-unmanaged.yaml
               sed -i "s|__KUBE_VERSION__|${AKS_VERSION}|g" ./kube-proxy-unmanaged.yaml
               kubectl apply -f ./kube-proxy-unmanaged.yaml
 
+              kubectl create namespace ltp --dry-run=client -o yaml | kubectl apply -f -
               echo $WI_IMAGE_CRED_PROVIDER_YAML | base64 -d > wi-image-cred-provider.yaml
               sed -i "s|__CLIENT_ID__|${ACR_CLIENT_ID}|g" ./wi-image-cred-provider.yaml
               kubectl apply -f ./wi-image-cred-provider.yaml
@@ -476,13 +477,13 @@ resource configAks 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = {
 // add federated identity credential to the "aksacr" UAI
 resource federatedCrendial 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = {
   parent: aksAcrUai
-  name: 'aksacrfc'
+  name: 'aksacrfc-ltp'
   properties: {
     audiences: [
       'api://AzureADTokenExchange'
     ]
     issuer: aks.properties.oidcIssuerProfile.issuerURL
-    subject: 'system:serviceaccount:default:azure-acr-identity'
+    subject: 'system:serviceaccount:ltp:azure-acr-identity'
   }
 }
 
