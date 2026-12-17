@@ -149,7 +149,7 @@
     "webpack-dev-server": "^5.2.3"
   },
   "overrides": {
-    "dompurify": ">=3.4.13",
+    "dompurify": ">=3.5.0",
     "elliptic": "6.6.1",
     "glob": "^13.0.0"
   },
@@ -158,11 +158,12 @@
     "minimatch": "^10.2.3",
     "qs": "^6.16.0",
     "picomatch": "^4.0.4",
-    "dompurify": ">=3.4.13",
+    "dompurify": ">=3.5.0",
     "brace-expansion": "^5.0.5",
     "tar": "^7.5.11",
     "follow-redirects": "^1.16.0",
     "fast-uri": "^3.1.8",
+    "fast-xml-parser": "^5.12.1",
     "fast-xml-builder": "^1.1.7",
     "morgan": "^1.12.1",
     "compression": "^1.8.2",

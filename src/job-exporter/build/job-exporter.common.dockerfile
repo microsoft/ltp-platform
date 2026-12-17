@@ -46,7 +46,7 @@ RUN python3 -m pip install --no-cache-dir -U pip wheel && \
 ############################
 # nerdctl-builder: build nerdctl from source
 ############################
-FROM golang:1.26.11 AS nerdctl-builder
+FROM golang:1.26.12 AS nerdctl-builder
 
 ARG TARGETARCH
 ARG NERDCTL_VERSION=2.3.5
@@ -58,10 +58,11 @@ RUN set -eux; \
     go get github.com/cilium/ebpf@v0.22.0 && \
     go get golang.org/x/mod@v0.40.0 && \
     go get golang.org/x/text@v0.39.0 && \
-    go get github.com/containerd/containerd/v2@v2.3.7 && \
+    go get github.com/containerd/containerd/v2@v2.4.2 && \
     go get google.golang.org/grpc@v1.83.2 && \
     go get golang.org/x/crypto@v0.56.0 && \
     go get golang.org/x/net@v0.62.0 && \
+    go get github.com/moby/moby/v2@v2.0.0-beta.25 && \
     go get go.opentelemetry.io/otel/sdk@v1.47.0 \
       go.opentelemetry.io/otel/trace@v1.47.0 && \
     go mod tidy && \

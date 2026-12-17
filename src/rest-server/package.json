@@ -82,7 +82,7 @@
     "@humanfs/node": "^0.16.8",
     "mocha/diff": "^8.0.3",
     "qs": "^6.16.1",
-    "minimatch": "11.0.8",
+    "minimatch": "11.0.10",
     "glob": "14.0.6",
     "cross-spawn": "^7.1.0",
     "ajv": "^8.18.0",
