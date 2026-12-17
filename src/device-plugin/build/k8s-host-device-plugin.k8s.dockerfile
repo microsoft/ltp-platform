@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-FROM golang:1.26.11 as build
+FROM golang:1.26.12 as build
 ARG TARGETOS
 ARG TARGETARCH
 

@@ -33,13 +33,14 @@ ARG PEBBLE_VERSION
 ARG TARGETOS
 ARG TARGETARCH
 ARG BUILDARCH
-ENV GOTOOLCHAIN=go1.26.11
+ENV GOTOOLCHAIN=go1.26.12
 
 WORKDIR /workspace/cilium
 RUN git clone --depth 1 --branch ${CILIUM_VERSION} \
     https://github.com/cilium/cilium.git .
 
-RUN go get github.com/go-openapi/swag/jsonutils@v0.27.1 && \
+RUN go get github.com/go-openapi/swag/jsonutils@v0.27.1 \
+      github.com/go-openapi/swag/yamlutils@v0.27.1 && \
     go get github.com/gopacket/gopacket@v1.7.1 && \
     go get golang.org/x/net@v0.62.0 && \
     go get go.opentelemetry.io/otel/sdk@v1.47.0 \
@@ -86,7 +87,7 @@ RUN cp images/cilium/init-container.sh \
       /tmp/install/${TARGETOS}/${TARGETARCH}/
 
 # Reuse the matching release's source versions and build flags for runtime tools.
-FROM golang:1.26.11 AS runtime-go-builder
+FROM golang:1.26.12 AS runtime-go-builder
 ARG TARGETARCH
 ENV GOTOOLCHAIN=local
 COPY --from=builder /workspace/cilium/images/runtime/ /src/

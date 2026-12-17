@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.26.11 AS builder
+FROM golang:1.26.12 AS builder
 WORKDIR /app
 
 COPY ./src /app/model-proxy
