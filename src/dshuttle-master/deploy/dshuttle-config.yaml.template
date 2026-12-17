@@ -21,7 +21,7 @@ metadata:
   name: dshuttle-config
 data:
   ALLUXIO_JAVA_OPTS: >-
-    -Dalluxio.master.hostname=dshuttle-service.default
+    -Dalluxio.master.hostname=dshuttle-service.ltp
     -Dalluxio.master.ufs.path.cache.capacity=10000000
     -Dalluxio.job.master.worker.heartbeat.interval=1sec
     -Dalluxio.job.master.finished.job.retention.time=1sec

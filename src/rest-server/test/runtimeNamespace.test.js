@@ -79,6 +79,7 @@ for (const namespace of ['', 'default', 'other']) {
       assert.equal(launcher[`${resource}Path`]('test', 'historical'), `${base}/namespaces/historical/${plural}/test`);
       assert.equal(launcher[`${resource}Path`]('test', 'default'), `${base}/namespaces/default/${plural}/test`);
     }
+
     assert.ok(launcher.frameworksPath().includes(`/namespaces/${expected}/`));
     assert.ok(launcher.secretsPath().includes(`/namespaces/${expected}/`));
 
@@ -156,3 +157,71 @@ for (const namespace of ['', 'default', 'other']) {
     ]);
   });
 }
+
+function storageSecretFixture(spec, secretData) {
+  const reads = [];
+  const pvc = {
+    metadata: { name: 'storage', namespace: 'claim-namespace' },
+    spec: { volumeName: 'volume' },
+  };
+  const model = loadModule('src/models/v2/storage.js', {
+    statuses: () => 200,
+    '@pai/utils/error': (status, code, message) => Object.assign(new Error(message), { status, code }),
+    '@pai/models/kubernetes/k8s-secret': {
+      async get(...args) {
+        reads.push(args);
+        return secretData;
+      },
+    },
+    '@pai/models/kubernetes/kubernetes': {
+      getClient: () => ({
+        async get(url) {
+          return {
+            status: 200,
+            data: url === '/api/v1/persistentvolumes/volume' ? { spec } : pvc,
+          };
+        },
+      }),
+    },
+    '@pai/config/logger': { info() {} },
+    '@pai/models/v2/user': {},
+    'async-mutex': { Mutex: class { async runExclusive(fn) { return fn(); } } },
+  }, {});
+  return { get: () => model.get('storage'), reads };
+}
+
+for (const namespace of [undefined, 'credentials']) {
+  const expected = namespace || 'claim-namespace';
+  test(`Azure File and FlexVolume read credentials from ${expected}`, async () => {
+    const azureFile = storageSecretFixture(
+      { azureFile: { shareName: 'share', secretName: 'file', secretNamespace: namespace } },
+      { azurestorageaccountname: 'account', azurestorageaccountkey: 'key' },
+    );
+    assert.equal((await azureFile.get()).data.accountName, 'account');
+    assert.deepEqual(azureFile.reads, [[expected, 'file']]);
+
+    const flex = storageSecretFixture(
+      { flexVolume: {
+        driver: 'microsoft.com/smb',
+        options: { source: '//server/share' },
+        secretRef: { name: 'smb', namespace },
+      } },
+      { username: 'user', password: 'password' },
+    );
+    assert.equal((await flex.get()).data.username, 'user');
+    assert.deepEqual(flex.reads, [[expected, 'smb']]);
+  });
+}
+
+test('a missing PV Secret returns an error with no cross-namespace lookup', async () => {
+  const fixture = storageSecretFixture(
+    { azureFile: { shareName: 'share', secretName: 'missing', secretNamespace: 'credentials' } },
+    null,
+  );
+  await assert.rejects(fixture.get, {
+    status: 'Internal Server Error',
+    code: 'UnknownError',
+    message: /Secret credentials\/missing .* is not found/,
+  });
+  assert.deepEqual(fixture.reads, [['credentials', 'missing']]);
+});
