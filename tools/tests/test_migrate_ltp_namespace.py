@@ -20,6 +20,14 @@ def resource(key, spec, kind="", state="Bound"):
             "spec": spec, "status": {"phase": state, "readyReplicas": 1}}
 
 
+def worker(app):
+    pod = resource(app + "-pod", {}, "Pod", "Running")
+    pod["metadata"]["labels"] = {"app": app}
+    pod["status"].update(conditions=[{"type": "Ready", "status": "True"}],
+                         containerStatuses=[{"ready": True, "restartCount": 0}])
+    return pod
+
+
 class IdentityTests(unittest.TestCase):
     def test_existing_acr_and_new_blob_binding(self):
         c = Mock()
@@ -98,25 +106,43 @@ class Fake:
                                       "claimRef": {"namespace": m.SRC, "name": "data", "uid": "data-id"}})
         self.target = None
         self.new = {}
+        self.workers = []
+        self.pylon = None
+        self.services = []
+        self.slices = []
+        self.configs = {}
+        self.registry = ""
 
     def guard(self):
         pass
 
     def get(self, res, key, ns=None):
+        if res in (m.CM, "secrets") and key != "pai-configuration":
+            return self.configs.get((ns, res, key))
         if res == "namespace":
             return None
-        if res == "deployments":
+        if res == "services":
+            assert key == m.PYLON and ns == m.SRC
+            return self.pylon
+        if res in ("deployments", "daemonsets"):
             return (self.apps if ns == m.SRC else self.new).get(key)
         if res == m.PVC:
             return self.claim if ns == m.SRC else self.target
         if res == m.PV:
             return self.disk
         if res == m.CM:
-            return {"data": {"cluster-id": "test", "services-configuration.yaml":
-                             "postgresql: {db-remote-disk: data}"}}
+            settings = {"postgresql": {"db-remote-disk": "data"}}
+            if self.registry:
+                settings["cluster"] = {"docker-registry": {"secret-name": self.registry}}
+            return {"data": {"services-configuration.yaml": json.dumps(settings)}}
         raise AssertionError(res)
 
     def items(self, res, ns=None):
+        if ns == m.DST:
+            return {",".join([*m.APPS.values(), "cronjobs"]): list(self.new.values()),
+                    "pods": self.workers, "services": self.services,
+                    "endpointslices.discovery.k8s.io": self.slices,
+                    "frameworks.frameworkcontroller.microsoft.com": []}[res]
         if res == ",".join(m.APPS.values()):
             return list(self.apps.values())
         if res == m.PVC:
@@ -143,15 +169,33 @@ class Fake:
     def pai(self, *args):
         if args[0] == "config":
             self.changes.append("config")
+        elif "cluster-configuration" in args:
+            assert args == ("service", "start", "-n", "cluster-configuration", "--namespace-only")
+            self.changes.append("start namespace config")
+            for (_, res, key), obj in list(self.configs.items()):
+                if key in m.CONFIG_KEYS or key == self.registry:
+                    target = copy.deepcopy(obj)
+                    target["metadata"].update(uid="new-" + key, namespace=m.DST)
+                    self.configs[m.DST, res, key] = target
         elif args[1] == "stop":
             self.changes.append("stop " + args[-1])
-            del self.apps[args[-1]]
+            del self.apps["pylon-ds" if args[-1] == "pylon" else args[-1]]
         else:
             self.changes.append("start " + args[-1])
-            self.new[args[-1]] = self.templates[args[-1]]
+            key = "pylon-ds" if args[-1] == "pylon" else args[-1]
+            self.new[key] = self.templates[key]
+            self.workers.append(worker(args[-1]))
 
-    def delete_claim(self, obj):
-        self.changes.append("delete " + m.name(obj))
+    def delete_source(self, res, meta):
+        self.changes.append("delete " + meta["name"])
+        if res in (m.CM, "secrets"):
+            del self.configs[m.SRC, res, meta["name"]]
+            return
+        if res == "services":
+            assert meta is self.pylon["metadata"]
+            self.pylon = None
+            return
+        assert res == m.PVC
         assert self.target and self.claim
         self.claim = None
         self.disk["status"]["phase"] = "Released"
@@ -166,7 +210,15 @@ class Fake:
 class Migration(unittest.TestCase):
     def setUp(self):
         self.c = Fake()
-        self.args = SimpleNamespace(cluster_name="test", pvc=[], config="/offline", timeout=0,
+        self.now = 0
+        def advance(seconds):
+            self.now += seconds
+        clock = patch.object(m, "time")
+        fake_time = clock.start()
+        self.addCleanup(clock.stop)
+        fake_time.monotonic.side_effect = lambda: self.now
+        fake_time.sleep.side_effect = advance
+        self.args = SimpleNamespace(cluster_name="test", pvc=[], config="/offline", timeout=45,
                                     old_root="/old", settings={"postgresql": {"db-remote-disk": "data"}})
         self.updater = SimpleNamespace(CONTROLLERS={("Deployment", key): key for key in self.c.apps},
                                        SERVICE_ORDER=("front", "postgresql"), STOP_ONLY_SERVICES=set())
@@ -236,6 +288,200 @@ class Migration(unittest.TestCase):
         self.assertEqual(events[-1], "complete")
         self.assertEqual(self.c.target["spec"]["volumeName"], "disk")
 
+    def add_pylon(self):
+        ds = resource("pylon-ds", {"selector": {"matchLabels": {"app": "pylon"}},
+                                  "template": {"spec": {"containers": [{"image": "ltp/pylon"}]}}}, "DaemonSet")
+        ds["status"].update(desiredNumberScheduled=1, numberReady=1)
+        self.c.apps["pylon-ds"] = ds
+        self.c.templates["pylon-ds"] = copy.deepcopy(ds)
+        self.updater.CONTROLLERS[("DaemonSet", "pylon-ds")] = "pylon"
+        self.updater.SERVICE_ORDER += ("pylon",)
+        self.c.pylon = resource(m.PYLON, {"selector": {"app": "pylon"}, "type": "LoadBalancer",
+                                "externalTrafficPolicy": "Local",
+                                "ports": [{"port": 443, "targetPort": 443, "protocol": "TCP"}]}, "Service")
+        self.c.pylon["metadata"]["namespace"] = m.SRC
+        self.inventory["services"] = {m.PYLON: m.summary(self.c.pylon)}
+        self.inventory["daemonsets.apps"] = {"pylon-ds": m.summary(ds)}
+        self.c.k = Mock(return_value="yes")
+        svc = copy.deepcopy(self.c.pylon)
+        svc["metadata"].update(namespace=m.DST, uid="new-service")
+        self.c.services = [svc]
+        self.c.slices = [{"metadata": {"labels": {"kubernetes.io/service-name": m.PYLON},
+                                       "ownerReferences": [{"uid": m.uid(svc)}]},
+                          "endpoints": [{"conditions": {"ready": True}, "targetRef": {"uid": "pylon-pod-id"}}]}]
+
+    def test_pylon_cleanup_is_planned_confirmed_and_precedes_prebind(self):
+        self.add_pylon()
+        plan = self.invoke(True, Mock())["plan"]
+        self.assertIn("public IP", plan["delete_pylon_service"]["warning"])
+        self.assertFalse(self.c.changes)
+        confirm = Mock(return_value="MIGRATE test default -> ltp")
+        self.invoke(False, confirm)
+        self.assertIn("public IP", confirm.call_args.args[0])
+        pos = self.c.changes.index("delete pylon-service")
+        self.assertTrue(all(not step.startswith("stop ") for step in self.c.changes[pos:]))
+        self.assertEqual(self.c.changes[pos + 1], "create data")
+        self.assertGreaterEqual(self.now, 30)
+
+    def test_pylon_requires_inventoried_controller_and_matching_service(self):
+        self.add_pylon()
+        self.inventory["services"][m.PYLON]["uid"] = "different"
+        with self.assertRaisesRegex(RuntimeError, "replaced"):
+            self.plan()
+        del self.c.apps["pylon-ds"]
+        self.assertIsNone(self.plan()["delete_pylon_service"])
+        self.assertFalse(self.c.changes)
+
+    def test_changed_or_still_selected_pylon_blocks_cleanup_and_claim_release(self):
+        self.add_pylon()
+        plan = self.plan()
+        original = copy.deepcopy(self.c.pylon)
+        for field, value in (("ownerReferences", [{"uid": "other"}]), ("resourceVersion", "8"),
+                             ("uid", "other"), ("deletionTimestamp", "now")):
+            with self.subTest(field=field):
+                self.c.pylon = copy.deepcopy(original)
+                self.c.pylon["metadata"][field] = value
+                with self.assertRaisesRegex(RuntimeError, "pylon-service"):
+                    m.cleanup_pylon(self.c, plan["delete_pylon_service"], Mock(), 0)
+        self.c.pylon = original
+        self.c.pylon["spec"]["selector"]["app"] = "other"
+        with self.assertRaisesRegex(RuntimeError, "pylon-service"):
+            m.migrate(self.c, plan, self.args, Mock())
+        self.assertNotIn("delete pylon-service", self.c.changes)
+        self.assertNotIn("create data", self.c.changes)
+
+    def test_pylon_conditional_delete_waits_for_absence_and_rejects_recreation(self):
+        self.add_pylon()
+        expected = self.plan()["delete_pylon_service"]
+        client = Mock()
+        self.c.delete_source = lambda res, obj: m.Cluster.delete_source(client, res, obj)
+        self.c.pods = [worker("pylon")]
+        with self.assertRaisesRegex(RuntimeError, "Pods still selected"):
+            m.cleanup_pylon(self.c, expected, Mock(), 0)
+        client.api.call_api.assert_not_called()
+        self.c.pods = []
+        with self.assertRaisesRegex(RuntimeError, "Timed out: deletion"):
+            m.cleanup_pylon(self.c, expected, Mock(), 0)
+        request = client.api.call_api.call_args
+        self.assertEqual(request.args, ("/api/v1/namespaces/default/services/pylon-service", "DELETE"))
+        self.assertEqual(request.kwargs["body"]["preconditions"], {"uid": "pylon-service-id", "resourceVersion": "7"})
+        self.c.delete_source = lambda *_: self.c.pylon["metadata"].update(uid="replacement")
+        with self.assertRaisesRegex(RuntimeError, "Recreated"):
+            m.cleanup_pylon(self.c, expected, Mock(), 0)
+
+    def test_final_health_rejects_stale_or_unready_endpoints(self):
+        self.add_pylon()
+        self.c.slices[0]["endpoints"][0]["conditions"]["ready"] = False
+        self.c.slices.append(copy.deepcopy(self.c.slices[0]))
+        self.c.slices[1]["endpoints"][0]["conditions"]["ready"] = True
+        self.c.slices[1]["metadata"]["ownerReferences"][0]["uid"] = "previous-service"
+        events = []
+        with self.assertRaisesRegex(RuntimeError, "pylon-service has no ready"):
+            m.migrate(self.c, self.plan(), self.args, events.append)
+        self.assertNotIn("complete", events)
+
+    def test_final_health_catches_late_failures(self):
+        for failure, error in (("controller", "deployments/postgresql"), ("restart", "restarted: postgresql"),
+                               ("pod", "Pod postgresql-pod not ready"), ("volume", "Final binding.*data")):
+            with self.subTest(failure=failure):
+                self.c = Fake()
+                self.now = 0
+                def regress(seconds):
+                    self.now += seconds
+                    if self.now == 21:
+                        if failure == "controller":
+                            self.c.new["postgresql"]["status"]["readyReplicas"] = 0
+                        elif failure == "restart":
+                            self.c.workers[0]["status"]["containerStatuses"][0]["restartCount"] += 1
+                        elif failure == "pod":
+                            self.c.workers[0]["status"]["containerStatuses"][0]["ready"] = False
+                        else:
+                            self.c.disk["status"]["phase"] = "Released"
+                m.time.sleep.side_effect = regress
+                events = []
+                with self.assertRaisesRegex(RuntimeError, error):
+                    m.migrate(self.c, self.plan(), self.args, events.append)
+                self.assertNotIn("complete", events)
+                self.assertLessEqual(self.now, self.args.timeout)
+
+    def add_config(self, registry=""):
+        self.c.registry = registry
+        self.c.k = Mock(return_value="yes")
+        if registry:
+            self.args.settings["cluster"] = {"docker-registry": {"secret-name": registry}}
+        for key, keys in {**m.CONFIG_KEYS, "other": {"other"}}.items():
+            obj = resource(key, {}, "ConfigMap")
+            obj["metadata"]["namespace"] = m.SRC
+            obj["data"] = {k: "private" for k in keys}
+            self.c.configs[m.SRC, m.CM, key] = obj
+            self.inventory[m.CM][key] = m.summary(obj)
+        self.inventory["secrets"] = {}
+        for key in ("unrelated", registry or "not-configured"):
+            obj = resource(key, {}, "Secret")
+            obj["metadata"]["namespace"] = m.SRC
+            obj.update(type="kubernetes.io/dockerconfigjson", data={".dockerconfigjson": "private"})
+            self.c.configs[m.SRC, "secrets", key] = obj
+            self.inventory["secrets"][key] = {"uid": m.uid(obj), "resourceVersion": "7"}
+
+    def test_namespace_config_is_cleaned_only_after_health_without_exposing_data(self):
+        self.add_config("registry")
+        confirm = Mock(return_value="MIGRATE test default -> ltp")
+        state = self.invoke(False, confirm)
+        self.assertNotIn("private", json.dumps(state))
+        self.assertIn("namespace_config", confirm.call_args.args[0])
+        changes = self.c.changes
+        self.assertLess(changes.index("start namespace config"), changes.index("start postgresql"))
+        self.assertEqual(set(changes[-7:]), {"delete " + key for key in [*m.CONFIG_KEYS, "registry"]})
+        self.assertIn((m.SRC, "secrets", "unrelated"), self.c.configs)
+        self.assertIn((m.SRC, m.CM, "other"), self.c.configs)
+
+    def test_config_cleanup_without_registry_never_targets_secrets_or_guard_maps(self):
+        self.add_config()
+        plan = self.plan()
+        m.migrate(self.c, plan, self.args, Mock())
+        self.assertEqual({x for x in self.c.changes if x.startswith("delete ")},
+                         {"delete data", *("delete " + key for key in m.CONFIG_KEYS)})
+        client = Mock(args=self.args)
+        for resource_name, key in ((m.CM, "pai-configuration"), (m.CM, "pai-cluster-id"),
+                                   ("secrets", "not-configured")):
+            with self.assertRaisesRegex(RuntimeError, "Unexpected source deletion"):
+                m.Cluster.delete_source(client, resource_name, {"name": key})
+        client.api.call_api.assert_not_called()
+
+    def test_configuration_inventory_and_secret_ownership_required_before_writes(self):
+        self.add_config("registry")
+        secret = self.c.configs[m.SRC, "secrets", "registry"]
+        secret["type"] = "Opaque"
+        with self.assertRaisesRegex(RuntimeError, "Unexpected registry Secret"):
+            self.plan()
+        secret["type"] = "kubernetes.io/dockerconfigjson"
+        self.c.configs[m.SRC, m.CM, "gpu-configuration"]["metadata"]["ownerReferences"] = [{"uid": "foreign"}]
+        with self.assertRaisesRegex(RuntimeError, "ownership"):
+            self.plan()
+        del self.inventory[m.CM]["docker-credentials"]
+        with self.assertRaisesRegex(RuntimeError, "Missing inventoried"):
+            self.plan()
+        self.assertFalse(self.c.changes)
+
+    def test_config_drift_or_unhealthy_service_prevents_any_config_cleanup(self):
+        for issue in ("source", "target", "health"):
+            with self.subTest(issue=issue):
+                self.c = Fake()
+                self.add_config()
+                events = []
+                def log(step):
+                    events.append(step)
+                    if step == "checking restored health":
+                        if issue == "health":
+                            self.c.new["front"]["status"]["readyReplicas"] = 0
+                        else:
+                            ns = m.SRC if issue == "source" else m.DST
+                            self.c.configs[ns, m.CM, "k8s-etc-hosts"]["metadata"]["resourceVersion"] = "8"
+                with self.assertRaisesRegex(RuntimeError, "configuration changed|not ready"):
+                    m.migrate(self.c, self.plan(), self.args, log)
+                self.assertNotIn("complete", events)
+                self.assertTrue(all((m.SRC, m.CM, key) in self.c.configs for key in m.CONFIG_KEYS))
+
     def test_unsafe_source_fails_before_writes(self):
         for field, value in (("persistentVolumeReclaimPolicy", "Delete"), ("claimRef", {"uid": "wrong"})):
             self.c = Fake()
@@ -288,7 +534,7 @@ class Migration(unittest.TestCase):
 
     def test_delete_has_uid_and_version_preconditions(self):
         client = Mock()
-        m.Cluster.delete_claim(client, self.c.claim)
+        m.Cluster.delete_source(client, m.PVC, self.c.claim["metadata"])
         request = client.api.call_api.call_args
         self.assertEqual(request.args, ("/api/v1/namespaces/default/persistentvolumeclaims/data", "DELETE"))
         self.assertEqual(request.kwargs["body"]["preconditions"], {"uid": "data-id", "resourceVersion": "7"})
@@ -353,7 +599,7 @@ class Migration(unittest.TestCase):
     def test_inventory_never_exports_config_env_or_secret_payload(self):
         c = Mock()
         c.k.side_effect = ["configmaps serviceaccounts secrets persistentvolumeclaims pods cronjobs.batch",
-                           "secret-name\tuid"]
+                           "secret-name\tuid\t7"]
         pod = resource("task", {"containers": [{"env": [{"value": "private"}]}],
                                 "volumes": [{"persistentVolumeClaim": {"claimName": "data"}}]}, "Pod")
         cm = dict(resource("settings", {}, "ConfigMap"), data={"config": "private"})
@@ -361,7 +607,7 @@ class Migration(unittest.TestCase):
         result = m.Cluster.inventory(c, m.SRC)
         self.assertNotIn("private", json.dumps(result))
         self.assertEqual(result["pods"]["task"]["claims"], ["data"])
-        self.assertEqual(result["secrets"]["secret-name"], {"uid": "uid"})
+        self.assertEqual(result["secrets"]["secret-name"], {"uid": "uid", "resourceVersion": "7"})
         self.assertNotIn("secrets", [call.args[0] for call in c.items.call_args_list])
 
     def test_context_and_cluster_guards(self):

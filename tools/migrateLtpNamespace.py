@@ -22,6 +22,11 @@ APPS = {"Deployment": "deployments", "DaemonSet": "daemonsets", "StatefulSet": "
 PVC = "persistentvolumeclaims"
 PV = "persistentvolumes"
 CM = "configmaps"
+CONFIG_KEYS = {"host-configuration": {"host-configuration.yaml"},
+               "docker-credentials": {"config.json"},
+               "gpu-configuration": {"gpu-configuration.json", "gpu-configuration.yml"},
+               "pai-version": {"PAI.VERSION"}, "k8s-version": {"K8S.VERSION"},
+               "k8s-etc-hosts": {"k8s-etc-hosts.txt"}}
 RUNTIME = "runtime-exit-spec-configuration"
 AZCOPY = "blob-access-pod-identity"
 ACR_SA = "azure-acr-identity"
@@ -29,6 +34,13 @@ BLOB_SA = "blob-access-pod-sa"
 CLIENT_ID = "azure.workload.identity/client-id"
 AUDIENCE = "api://AzureADTokenExchange"
 ALERT_JOBS = {"abnormal-detector", "cert-expiration-checker", "cluster-utilization"}
+PYLON = "pylon-service"
+IP_WARNING = "Deleting default/pylon-service can release its public IP; the new IP may differ."
+SERVICE_APPS = {"pylon": (PYLON, "pylon"), "alert-manager": ("redis", "redis"),
+                "hivedscheduler": ("hivedscheduler-service", "hivedscheduler-hs"),
+                "ssh-proxy": ("ssh-proxy-service", "ssh-proxy"),
+                "utilization-reporter": ("utilization-reporter-service", "utilization-reporter")}
+STABLE_SECONDS = 30
 STORAGE_KEYS = {"postgresql": ("db-remote-disk",), "prometheus": ("disk", "blob"),
                 "model-proxy": ("log_pvc",), "log-manager": ("remote_storage_pvc",)}
 
@@ -48,6 +60,10 @@ def uid(obj):
 
 def phase(obj):
     return obj.get("status", {}).get("phase")
+
+
+def registry_name(settings):
+    return settings.get("cluster", {}).get("docker-registry", {}).get("secret-name") or ""
 
 
 def wait(description, check, timeout):
@@ -74,6 +90,9 @@ def summary(obj):
     meta = obj["metadata"]
     result = {k: meta[k] for k in ("uid", "generation", "creationTimestamp", "deletionTimestamp",
                                   "ownerReferences") if k in meta}
+    if ((obj["kind"] == "ConfigMap" and name(obj) in CONFIG_KEYS)
+            or (obj["kind"] == "Service" and name(obj) == PYLON)):
+        result["resourceVersion"] = meta["resourceVersion"]
     if isinstance(obj.get("status"), dict) and isinstance(phase(obj), str):
         result["phase"] = phase(obj)
     if obj["kind"] == "Framework":
@@ -91,6 +110,8 @@ def summary(obj):
 
 
 class Cluster:
+    health_deadline = None
+
     def __init__(self, args):
         self.args = args
         self.config = Path.home() / ".kube" / "config"
@@ -112,7 +133,14 @@ class Cluster:
         cmd = ["kubectl", "--context", self.context, "--request-timeout=30s"]
         if ns:
             cmd.extend(["-n", ns])
-        return run(cmd + list(args), json.dumps(body) if body is not None else None)
+        timeout = 60
+        if self.health_deadline is not None:
+            timeout = min(timeout, self.health_deadline - time.monotonic())
+            require(timeout > 0, "Final health timeout before kubectl " + " ".join(args[:2]))
+        try:
+            return run(cmd + list(args), json.dumps(body) if body is not None else None, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError("Timed out: kubectl " + " ".join(args[:2])) from error
 
     def get(self, resource, key, ns=None):
         raw = self.k("get", resource, key, "--ignore-not-found", "-o", "json", ns=ns)
@@ -128,9 +156,10 @@ class Cluster:
             if "/" not in resource:
                 if resource == "secrets":
                     raw = self.k("get", resource, "-o",
-                                 'jsonpath={range .items[*]}{.metadata.name}{"\\t"}{.metadata.uid}{"\\n"}{end}',
+                                 'jsonpath={range .items[*]}{.metadata.name}{"\\t"}{.metadata.uid}'
+                                 '{"\\t"}{.metadata.resourceVersion}{"\\n"}{end}',
                                  ns=ns)
-                    result[resource] = {key: {"uid": value} for key, value in
+                    result[resource] = {key: {"uid": value, "resourceVersion": version} for key, value, version in
                                         (line.split("\t") for line in raw.splitlines())}
                 else:
                     result[resource] = {name(o): summary(o) for o in self.items(resource, ns)}
@@ -167,10 +196,15 @@ class Cluster:
         self.guard()
         return json.loads(self.k("create", "-f", "-", "-o", "json", ns=ns, body=body))
 
-    def delete_claim(self, obj):
+    def delete_source(self, resource, meta):
+        key = meta["name"]
+        require(resource == PVC or (resource == "services" and key == PYLON)
+                or (resource == CM and key in CONFIG_KEYS)
+                or (resource == "secrets" and key == registry_name(self.args.settings)),
+                "Unexpected source deletion")
         self.guard()
-        path = f"/api/v1/namespaces/{SRC}/{PVC}/{name(obj)}"
-        pre = {"uid": uid(obj), "resourceVersion": obj["metadata"]["resourceVersion"]}
+        path = f"/api/v1/namespaces/{SRC}/{resource}/{key}"
+        pre = {"uid": meta["uid"], "resourceVersion": meta["resourceVersion"]}
         self.api.call_api(path, "DELETE", body={"apiVersion": "v1", "kind": "DeleteOptions",
                            "propagationPolicy": "Foreground", "preconditions": pre},
                           header_params={"Content-Type": "application/json"},
@@ -339,7 +373,7 @@ def validate_config(cfg, service, pod):
     require(mount_names(pod) == {v for v in configured if v}, "Storage config mismatch: " + service)
     if service in ("postgresql", "prometheus"):
         require(cfg.get(service, {}).get(STORAGE_KEYS[service][0]), "Missing data disk: " + service)
-    registry = cfg.get("cluster", {}).get("docker-registry", {}).get("secret-name")
+    registry = registry_name(cfg)
     require(all(s["name"] == registry for s in pod.get("imagePullSecrets", [])),
             "Unmanaged image pull secret: " + service)
     for volume in pod.get("volumes", []):
@@ -372,6 +406,125 @@ def check_rbac(c, service, namespace):
             require(binding and binding.get("subjects") == subjects and binding["roleRef"] == obj["roleRef"],
                     "Unexpected RBAC binding: " + key)
     return accounts
+
+
+def pylon_snapshot(service):
+    meta, spec = service["metadata"], service["spec"]
+    require(meta["namespace"] == SRC and name(service) == PYLON and
+            not meta.get("ownerReferences") and not meta.get("deletionTimestamp") and
+            spec.get("type") == "LoadBalancer" and spec.get("selector") == {"app": "pylon"} and
+            spec.get("externalTrafficPolicy") == "Local" and
+            [(p["port"], p["targetPort"], p["protocol"]) for p in spec["ports"]] == [(443, 443, "TCP")],
+            "Unexpected ownership or specification: default/pylon-service")
+    return {"uid": uid(service), "resourceVersion": meta["resourceVersion"], "warning": IP_WARNING,
+            "spec_hash": hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()}
+
+
+def pylon_plan(c, controllers, inventory):
+    controller = next((o for o in controllers if o["service"] == "pylon" and
+                       o["resource"] == "daemonsets" and o["name"] == "pylon-ds"), None)
+    if not controller:
+        return None
+    service = c.get("services", PYLON, SRC)
+    recorded = inventory.get("services", {}).get(PYLON)
+    if not service and not recorded:
+        return None
+    require(inventory.get("daemonsets.apps", {}).get("pylon-ds", {}).get("uid") == controller["uid"]
+            and service and recorded and uid(service) == recorded["uid"]
+            and service["metadata"]["resourceVersion"] == recorded["resourceVersion"],
+            "Missing, changed or replaced default/pylon-ds or default/pylon-service")
+    return pylon_snapshot(service)
+
+
+def cleanup_pylon(c, expected, log, timeout):
+    c.guard()
+    service = c.get("services", PYLON, SRC)
+    if service:
+        require(pylon_snapshot(service) == expected, "Changed or replaced default/pylon-service")
+        drained(c)
+        require(not any(p["metadata"].get("labels", {}).get("app") == "pylon" for p in c.items("pods", SRC)),
+                "Pods still selected by default/pylon-service")
+        log("delete default/pylon-service")
+        c.delete_source("services", service["metadata"])
+
+    def gone():
+        current = c.get("services", PYLON, SRC)
+        require(not current or uid(current) == expected["uid"], "Recreated default/pylon-service")
+        return not current
+
+    wait("deletion of default/pylon-service", gone, timeout)
+    log("default/pylon-service absent")
+
+
+def config_snapshot(c, resource, key, ns):
+    obj = c.get(resource, key, ns)
+    label = f"{ns}/{resource}/{key}"
+    require(obj, "Missing namespace configuration: " + label)
+    meta = obj["metadata"]
+    require(name(obj) == key and meta["namespace"] == ns and not meta.get("ownerReferences")
+            and not meta.get("deletionTimestamp") and not obj.get("binaryData"),
+            "Unexpected configuration ownership: " + label)
+    data = obj.get("data") or {}
+    if resource == CM:
+        keys = CONFIG_KEYS[key]
+        # Directory-based kubectl sources can include the original template files.
+        allowed = set(keys)
+        if key in ("host-configuration", "gpu-configuration", "docker-credentials"):
+            allowed.update(k + ".template" for k in keys)
+        require(keys <= data.keys() <= allowed, "Unexpected ConfigMap keys: " + label)
+        require(all(data[k].strip() for k in keys if k != "gpu-configuration.yml"),
+                "Empty configuration: " + label)
+    else:
+        require(obj.get("type") == "kubernetes.io/dockerconfigjson" and set(data) == {".dockerconfigjson"}
+                and data[".dockerconfigjson"], "Unexpected registry Secret: " + label)
+    return {"resource": resource, "name": key, "uid": uid(obj), "resourceVersion": meta["resourceVersion"]}
+
+
+def config_plan(c, inventory, settings):
+    registry = registry_name(settings)
+    source = c.get(CM, "pai-configuration", SRC)
+    require(registry_name(yaml.safe_load(source["data"]["services-configuration.yaml"])) == registry,
+            "Source and target registry Secret names differ")
+    objects = [(CM, key) for key in CONFIG_KEYS]
+    if registry:
+        objects.append(("secrets", registry))
+    result = []
+    for resource, key in objects:
+        recorded = inventory.get(resource, {}).get(key)
+        require(recorded, f"Missing inventoried default/{resource}/{key}")
+        obj = config_snapshot(c, resource, key, SRC)
+        require(all(obj[k] == recorded[k] for k in ("uid", "resourceVersion")),
+                "Configuration changed during inventory: " + key)
+        result.append(obj)
+    return result
+
+
+def cleanup_config(c, records, log, timeout):
+    def check(record):
+        resource, key = record["resource"], record["name"]
+        require(config_snapshot(c, resource, key, DST) == record["target"],
+                "Destination configuration changed: " + key)
+        actual = config_snapshot(c, resource, key, SRC)
+        require(all(actual[k] == record[k] for k in ("uid", "resourceVersion")),
+                "Source configuration changed: " + key)
+
+    # Validate the whole set before the first deletion, then narrow each race with API preconditions.
+    c.guard()
+    drained(c)
+    for record in records:
+        check(record)
+    for record in records:
+        resource, key = record["resource"], record["name"]
+        check(record)
+        log(f"delete default/{resource}/{key}")
+        c.delete_source(resource, record)
+        wait(f"deletion of default/{resource}/{key}", lambda: not c.get(resource, key, SRC), timeout)
+        log(f"removed default/{resource}/{key}")
+    for record in records:
+        resource, key = record["resource"], record["name"]
+        require(not c.get(resource, key, SRC), f"Recreated default/{resource}/{key}")
+        require(config_snapshot(c, resource, key, DST) == record["target"],
+                "Destination configuration changed: " + key)
 
 
 def discover(c, args, inventory, updater, deps):
@@ -425,8 +578,7 @@ def discover(c, args, inventory, updater, deps):
         services.add("cluster-configuration")
     else:
         require(not {"pai-version", "host-configuration"} & maps, "Incomplete cluster-configuration")
-    require("cluster-configuration" in services or not args.settings.get("cluster", {}).get(
-        "docker-registry", {}).get("secret-name"), "Missing registry secret provider")
+    require("cluster-configuration" in services or not registry_name(args.settings), "Missing registry secret provider")
     if RUNTIME in maps:
         services.add("openpai-runtime")
     require("cluster-local-storage" not in services or "cluster-local-storage-worker" in services,
@@ -483,6 +635,9 @@ def discover(c, args, inventory, updater, deps):
                     "Unmanaged PVC consumer: " + name(pod))
     return {"context": c.context, "cluster": args.cluster_name, "source_uid": c.source_uid,
             "accounts": accounts, "legacy_tools": str(args.old_root),
+            "namespace_config": config_plan(c, inventory, args.settings) if "cluster-configuration" in services else [],
+            "delete_pylon_service": pylon_plan(c, controllers, inventory),
+            "expected_endpoints": {key: app for svc, (key, app) in SERVICE_APPS.items() if svc in services},
             "destination_uid": uid(target) if target else None,
             "controllers": sorted(controllers, key=lambda item: (item["resource"], item["name"])),
             "stop": [s for s in reversed(order) if any(o["service"] == s for o in controllers)],
@@ -554,7 +709,7 @@ def rebind(c, r, log, timeout):
     require(detached(c, [r]), "Volume reattached: " + key)
     log("release " + key)
     drained(c)
-    c.delete_claim(source())
+    c.delete_source(PVC, source()["metadata"])
     wait("source PVC deletion " + key, lambda: not c.get(PVC, key, SRC), timeout)
 
     def released():
@@ -620,6 +775,8 @@ def migrate(c, plan, args, log):
     drained(c)
     require(not c.items(",".join(APPS.values()), SRC), "Source controllers still present")
     wait("storage detach", lambda: detached(c, plan["volumes"]), args.timeout)
+    if plan["delete_pylon_service"]:
+        cleanup_pylon(c, plan["delete_pylon_service"], log, args.timeout)
     for record in plan["volumes"]:
         rebind(c, record, log, args.timeout)
     for svc in plan["restore"]:
@@ -629,22 +786,35 @@ def migrate(c, plan, args, log):
         for obj in plan["controllers"]:
             if obj["service"] == svc:
                 require(not c.get(obj["resource"], obj["name"], DST), "Destination changed: " + obj["name"])
-        c.pai("service", "start", "-n", svc)
+        if svc == "cluster-configuration":
+            c.pai("service", "start", "-n", svc, "--namespace-only")
+            for record in plan["namespace_config"]:
+                record["target"] = config_snapshot(c, record["resource"], record["name"], DST)
+        else:
+            c.pai("service", "start", "-n", svc)
         require(check_rbac(c, svc, DST) == plan["accounts"][svc], "RBAC drift: " + svc)
         for obj in plan["controllers"]:
             if obj["service"] == svc:
-                wait("ready " + obj["name"], lambda: ready(c.get(obj["resource"], obj["name"], DST)),
-                     args.timeout)
+                def restored_ready():
+                    current = c.get(obj["resource"], obj["name"], DST)
+                    return current if ready(current) else None
+
+                restored = wait("ready " + obj["name"], restored_ready, args.timeout)
+                obj["target_uid"] = uid(restored)
                 if obj["resource"] != "cronjobs":
-                    restored = c.get(obj["resource"], obj["name"], DST)
                     check_controller(restored, svc)
                     validate_config(args.settings, svc, restored["spec"]["template"]["spec"])
-        for marker in {"cluster-configuration": ["host-configuration", "pai-version"],
-                       "openpai-runtime": [RUNTIME]}.get(svc, []):
-            require(c.get(CM, marker, DST), "Missing service ConfigMap: " + marker)
+        if svc == "openpai-runtime":
+            require(c.get(CM, RUNTIME, DST), "Missing service ConfigMap: " + RUNTIME)
         log("restored " + svc)
-    c.guard()
-    require(all(verify(c, r) for r in plan["volumes"]), "Final binding check failed")
+    log("checking restored health")
+    stable = final_health(c, plan, args.timeout)
+    if plan["namespace_config"]:
+        cleanup_config(c, plan["namespace_config"], log, args.timeout)
+        c.guard()
+        workers, problem = health_sample(c, plan)
+        require(workers == stable, problem or "Pods restarted or changed during configuration cleanup")
+        verify_bindings(c, plan)
     log("complete")
 
 
@@ -659,6 +829,97 @@ def ready(obj):
     return status.get("readyReplicas", 0) >= obj["spec"].get("replicas", 1) > 0
 
 
+def has_backend(service, slices, pod_uids):
+    for obj in slices:
+        meta = obj["metadata"]
+        if (meta.get("deletionTimestamp") or meta.get("labels", {}).get("kubernetes.io/service-name") != name(service)
+                or not any(ref["uid"] == uid(service) for ref in meta.get("ownerReferences", []))):
+            continue
+        for endpoint in obj.get("endpoints", []):
+            conditions = endpoint.get("conditions", {})
+            if (conditions.get("ready") is True and not conditions.get("terminating")
+                    and endpoint.get("targetRef", {}).get("uid") in pod_uids):
+                return True
+    return False
+
+
+def health_sample(c, plan):
+    resources = ",".join([*APPS.values(), "cronjobs"])
+    current = {uid(obj): obj for obj in c.items(resources, DST)}
+    pods = c.items("pods", DST)
+    workers = {}
+    for record in plan["controllers"]:
+        if record["service"] not in plan["restore"]:
+            continue
+        key = record["name"]
+        obj = current.get(record["target_uid"])
+        if not ready(obj):
+            return None, f"{record['resource']}/{key} missing, replaced or not ready"
+        if obj["kind"] == "CronJob":
+            continue
+        app = obj["spec"]["selector"]["matchLabels"]["app"]
+        selected = [p for p in pods if p["metadata"].get("labels", {}).get("app") == app]
+        desired = (obj["status"]["desiredNumberScheduled"] if obj["kind"] == "DaemonSet"
+                   else obj["spec"].get("replicas", 1))
+        if len(selected) != desired:
+            return None, f"{key}: expected {desired} Pods, found {len(selected)}"
+        for pod in selected:
+            status = pod.get("status", {})
+            containers = status.get("containerStatuses", [])
+            if (pod["metadata"].get("deletionTimestamp") or phase(pod) != "Running" or
+                    not any(x["type"] == "Ready" and x["status"] == "True" for x in status.get("conditions", []))
+                    or not containers or not all(x["ready"] for x in containers)):
+                return None, f"{key}: Pod {name(pod)} not ready"
+            workers[uid(pod)] = (app, name(pod), sum(x["restartCount"] for x in containers))
+
+    if plan["expected_endpoints"]:
+        services = {name(s): s for s in c.items("services", DST)}
+        slices = c.items("endpointslices.discovery.k8s.io", DST)
+        for key, app in plan["expected_endpoints"].items():
+            svc = services.get(key)
+            if (not svc or svc["metadata"].get("deletionTimestamp") or
+                    svc["spec"].get("selector") != {"app": app}):
+                return None, f"Service {key} missing or selector changed"
+            backends = {pod_uid for pod_uid, worker in workers.items() if worker[0] == app}
+            if not has_backend(svc, slices, backends):
+                return None, f"Service {key} has no ready EndpointSlice backend"
+    return workers, ""
+
+
+def verify_bindings(c, plan):
+    for record in plan["volumes"]:
+        require(verify(c, record), "Final binding check failed: " + record["name"])
+
+
+def final_health(c, plan, timeout):
+    deadline = time.monotonic() + timeout
+    previous = None
+    since = None
+    reason = "waiting for stable readiness"
+    c.health_deadline = deadline
+    try:
+        while time.monotonic() < deadline:
+            c.guard()
+            workers, problem = health_sample(c, plan)
+            now = time.monotonic()
+            if problem:
+                reason = problem
+                since = None
+            elif workers != previous:
+                since = now
+                if previous is not None:
+                    changed = [v[1] for k, v in workers.items() if previous.get(k) != v]
+                    reason = "Pods replaced or restarted: " + ", ".join(changed)
+            elif since is not None and now - since >= STABLE_SECONDS and now < deadline:
+                verify_bindings(c, plan)
+                return workers
+            previous = workers
+            time.sleep(max(0, min(3, deadline - now)))
+        raise RuntimeError(f"Timed out waiting for {STABLE_SECONDS}s of stable ltp health: {reason}")
+    finally:
+        c.health_deadline = None
+
+
 def execute(c, args, updater, deps, state, log, confirm):
     inventory = c.inventory(SRC)
     state["default_inventory"] = inventory
@@ -670,11 +931,27 @@ def execute(c, args, updater, deps, state, log, confirm):
     drained(c)
     if args.plan:
         return
+    require(args.timeout > STABLE_SECONDS, f"--timeout must exceed the {STABLE_SECONDS}s health window")
     c.connect()
     if plan["volumes"]:
         c.authorize_storage()
+    if plan["expected_endpoints"]:
+        for resource in ("services", "endpointslices.discovery.k8s.io"):
+            require(c.k("auth", "can-i", "list", resource, ns=DST) == "yes",
+                    f"Missing permission: list ltp/{resource}")
+    for obj in plan["namespace_config"]:
+        item = obj["resource"] + "/" + obj["name"]
+        require(c.k("auth", "can-i", "delete", item, ns=SRC) == "yes",
+                "Missing permission: delete default/" + item)
+    warning = ""
+    if plan["delete_pylon_service"]:
+        require(c.k("auth", "can-i", "delete", "services/" + PYLON, ns=SRC) == "yes",
+                "Missing permission: delete default/pylon-service")
+        warning = IP_WARNING + "\n"
+    if plan["namespace_config"]:
+        warning += "After health checks, delete the listed namespace_config objects from default.\n"
     expected = f"MIGRATE {args.cluster_name} default -> ltp"
-    require(confirm(f"Backups verified, submissions frozen and ownership confirmed? Type {expected}: ")
+    require(confirm(warning + f"Backups verified, submissions frozen and ownership confirmed? Type {expected}: ")
             == expected, "Cancelled")
     require(discover(c, args, c.inventory(SRC), updater, deps) == plan, "Plan changed; aborting")
     migrate(c, plan, args, log)

@@ -36,6 +36,7 @@ class serivce_management_start:
 
         self.cluster_object_model = service_management_configuration.get_cluster_object_model_from_k8s(kube_config_path)
         self.kube_config_path = kube_config_path
+        self.namespace_only = kwargs.get("namespace_only", False)
         self.cluster_type = None
 
         if service_list is None:
@@ -66,6 +67,10 @@ class serivce_management_start:
         start_script = "src/{0}/deploy/{1}".format(service_name, service_conf["start-script"])
 
         cmd = "/bin/bash {0}".format(start_script)
+        if self.namespace_only:
+            if service_name != "cluster-configuration":
+                raise ValueError("Namespace-only start is limited to cluster-configuration")
+            cmd += " --namespace-only"
         err_msg = "Failed to execute the start script of service {0}".format(service_name)
         self.logger.info("Begin to execute service {0}'s start script.".format(service_name))
         linux_shell.execute_shell_raise(cmd, err_msg)
@@ -91,14 +96,16 @@ class serivce_management_start:
                 self.logger.info("-----------------------------------------------------------")
                 self.logger.info("Begin to generate service {0}'s template file".format(serv))
                 service_template_generater = service_template_generate.service_template_generate(self.cluster_object_model, serv, service_conf)
-                service_template_generater.run()
-
-                self.logger.info("Begin to start service: [ {0} ]".format(serv))
-                self.start_service(service_conf, serv)
-
-                self.logger.info("Begin to clean all service's generated template file".format(serv))
-                service_template_cleaner = service_template_clean.service_template_clean(serv, service_conf)
-                service_template_cleaner.run()
+                started = False
+                try:
+                    service_template_generater.run()
+                    self.logger.info("Begin to start service: [ {0} ]".format(serv))
+                    self.start_service(service_conf, serv)
+                    started = True
+                finally:
+                    if started or self.namespace_only:
+                        self.logger.info("Begin to clean all service's generated template file".format(serv))
+                        service_template_clean.service_template_clean(serv, service_conf).run()
 
                 self.logger.info("Successfully start {0}".format(serv))
                 self.logger.info("-----------------------------------------------------------")
@@ -109,6 +116,9 @@ class serivce_management_start:
                 self.logger.info("-----------------------------------------------------------")
 
                 try_counts = try_counts + 1
+                if self.namespace_only:
+                    self.logger.error("Namespace configuration may be partially created; inspect before recovery.")
+                    sys.exit(1)
                 if try_counts >= self.retry_times:
                     self.logger.error("Have retried {0} times, but service {1} doesn't start. Please check it.".format(self.retry_times, serv))
                     sys.exit(1)

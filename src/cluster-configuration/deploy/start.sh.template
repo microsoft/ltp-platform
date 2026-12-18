@@ -19,16 +19,23 @@
 
 pushd $(dirname "$0") > /dev/null
 
-#chmod u+x configmap-create.sh
-/bin/bash configmap-create.sh || exit $?
+set -o pipefail
+/bin/bash configmap-create.sh "$@" || exit $?
 
 # Deploy pai-secret if secret-name is configured
 {% if cluster_cfg['cluster']['docker-registry']['secret-name'] %}
-cp secret.yaml secret-ltp.yaml
-sed  -i "s/%NAMESPACE%/ltp/g" secret-ltp.yaml
-kubectl --namespace=ltp apply --overwrite=true -f secret-ltp.yaml || exit $?
-rm -rf secret-ltp.yaml
+write=(apply --overwrite=true)
+if [[ "$1" == --namespace-only ]]; then
+    write=(create)
+fi
+sed "s/%NAMESPACE%/ltp/g" secret.yaml | kubectl --namespace=ltp "${write[@]}" -f - || exit $?
+{% endif %}
 
+if [[ "$1" == --namespace-only ]]; then
+    exit 0
+fi
+
+{% if cluster_cfg['cluster']['docker-registry']['secret-name'] %}
 cp secret.yaml secret-system.yaml
 sed  -i "s/%NAMESPACE%/kube-system/g" secret-system.yaml
 kubectl --namespace=kube-system apply --overwrite=true -f secret-system.yaml || exit $?

@@ -21,7 +21,8 @@ services-configuration.yaml prepared for the new deployment. Use a new journal
 path on the Linux filesystem outside the checkout. Add --plan for a read-only
 preview (it writes a local inventory; this preview is optional). No second
 execution is needed for a real run. Review all controller names, images, stop
-and start orders, target and skipped claims before confirming once.
+and start orders, target and skipped claims, delete_pylon_service,
+namespace_config and expected_endpoints before confirming once.
 
 Scope and prerequisites
 -----------------------
@@ -49,8 +50,7 @@ Scope and prerequisites
   or LoadBalancer public IPs. Arrange external dependencies
   before the window; do not use if exact Pylon endpoint preservation requires
   a separate cutover not already arranged. System, auth and pai-storage namespaces are not
-  migrated. Standard cluster-configuration startup updates node labels, CoreDNS,
-  the configured registry Secret in kube-system and shared cluster resources.
+  migrated. The existing shared cluster configuration must already be ready.
   Ensure local certificates, registry settings and images are available. The
   local storage worker regenerates SSH keys. Other external Secret references
   are unsupported. REST requires existing pai-storage storage-server and
@@ -90,6 +90,25 @@ disappear and checks Pods and VolumeAttachments. It never calls service delete, 
 a PV, or deletes the namespace. Source service/config objects may remain.
 The updater's stop-only internal-storage initializer is not re-run.
 
+For cluster-configuration only, the migration uses normal paictl rendering
+with a create-only --namespace-only start. It creates host-configuration,
+docker-credentials, gpu-configuration, pai-version, k8s-version and k8s-etc-hosts
+in ltp, plus the registry Secret if configured. It reads nodes to generate the
+hosts map but skips CoreDNS updates, the hosts Job, node labels, the daemon
+PriorityClass, the kube-system Secret and pai-storage namespace creation.
+Ordinary service operations are unchanged. REST still requires storage-config
+and storage-server in pai-storage, and runtime still updates its storage
+RoleBinding there to use ltp/runtime-account.
+
+If the plan identifies both the Pylon DaemonSet and its LoadBalancer, the
+migration deletes only the remaining default/pylon-service after detach and
+before prebinding. This can release the public IP. The replacement in ltp may
+get a different address, even if recovery is needed before any PVC is moved.
+The operator needs permission to delete that Service. The script checks its
+owner, selector, ports, spec and inventory identity, requires no remaining
+selected Pods, deletes with UID/resourceVersion preconditions and waits for
+absence. It stops on drift or replacement. Normal paictl stop is unchanged.
+
 Each destination claim explicitly names the original PV. The pending target is
 created before deleting the old PVC. Once Released, the old PV claimRef is
 replaced atomically with the new claim UID, conditional on the old UID,
@@ -98,6 +117,25 @@ sides and matching references before starting the recorded services via the
 new paictl. It checks readiness and validates ServiceAccounts and binding
 subjects, including the runtime RoleBinding in pai-storage.
 It does not create new backing storage. Never force-remove protection finalizers.
+
+Before recording complete, the migration requires 30 seconds of stable
+readiness across restored controllers and Pods, with no Pod replacements or
+container restarts during that window. It checks for a ready, non-terminating
+EndpointSlice backend belonging to a ready Pod for each expected Service
+(Pylon, Redis, HivedScheduler, SSH proxy and utilization reporter when
+deployed), then rechecks all original PV bindings. Allow list access to
+EndpointSlices in ltp. Set --timeout (seconds, default 900) above 30 with
+room for API calls and the final binding checks. This does not test external
+connectivity. A timeout leaves the migration incomplete.
+
+Only after these checks does the script remove the corresponding inventoried
+default ConfigMaps and configured registry Secret. Verify they are dedicated
+to LTP and allow get/delete for these objects. The registry Secret name must
+match the source configuration. The script checks object ownership, keys
+and both sides' UIDs and resourceVersions before cleanup and uses conditional
+deletes. It keeps default/pai-configuration and default/pai-cluster-id for
+guards and recovery. On a conflict, review the journal for any objects already
+removed; do not resume submissions until recovery is complete.
 
 If the run stops, keep submissions frozen. Do not blindly retry, delete claims,
 or start both stacks. Compare journal events and recorded UIDs to live state.

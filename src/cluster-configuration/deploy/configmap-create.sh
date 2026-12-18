@@ -17,15 +17,29 @@
 # DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-kubectl --namespace=ltp create configmap  host-configuration --from-file=host-configuration/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
-kubectl --namespace=ltp create configmap  docker-credentials --from-file=docker-credentials/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
-kubectl --namespace=ltp create configmap  gpu-configuration --from-file=gpu-configuration/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
-kubectl --namespace=ltp create configmap  pai-version --from-file=../../../version/PAI.VERSION --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
-kubectl --namespace=ltp create configmap  k8s-version --from-file=../../../version/K8S.VERSION --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
+set -o pipefail
+write=(apply --overwrite=true)
+if [[ "$1" == --namespace-only ]]; then
+    write=(create)
+fi
+
+configmap() {
+    kubectl --namespace=ltp create configmap "$1" --from-file="$2" --dry-run=client -o yaml \
+        | kubectl --namespace=ltp "${write[@]}" -f -
+}
+
+configmap host-configuration host-configuration/ || exit $?
+configmap docker-credentials docker-credentials/ || exit $?
+configmap gpu-configuration gpu-configuration/ || exit $?
+configmap pai-version ../../../version/PAI.VERSION || exit $?
+configmap k8s-version ../../../version/K8S.VERSION || exit $?
 
 kubectl --namespace=ltp get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\t"}{.metadata.name}{"\n"}{end}' \
-  | kubectl --namespace=ltp create configmap k8s-etc-hosts --from-file=k8s-etc-hosts.txt=/dev/stdin --dry-run=client -o yaml \
-  | kubectl --namespace=ltp apply -f - || exit $?
+  | configmap k8s-etc-hosts k8s-etc-hosts.txt=/dev/stdin || exit $?
+
+if [[ "$1" == --namespace-only ]]; then
+    exit 0
+fi
 
 {
   cat <<'EOF'

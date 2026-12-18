@@ -36,6 +36,8 @@ class ServiceCmd():
         # ./paictl.py service start ...
         start_parser = service_parser.add_parser("start")
         start_parser.set_defaults(handler=self.service_start)
+        start_parser.add_argument("--namespace-only", action="store_true",
+                                  help="Create only the namespace configuration during cluster-configuration migration")
 
         # ./paictl.py service stop ...
         stop_parser = service_parser.add_parser("stop")
@@ -67,7 +69,10 @@ class ServiceCmd():
     def service_start(self, args):
         self.process_args(args)
 
-        service_management_starter = service_management_start.serivce_management_start(args.kube_config_path, args.service_list, args.skip_service_list)
+        if args.namespace_only and args.service_list != ["cluster-configuration"]:
+            raise ValueError("--namespace-only requires -n cluster-configuration")
+        service_management_starter = service_management_start.serivce_management_start(
+            args.kube_config_path, args.service_list, args.skip_service_list, namespace_only=args.namespace_only)
         service_management_starter.run()
 
     def service_stop(self, args):
