@@ -60,7 +60,10 @@ function deleteHandler(snapshot, pollingTs) {
           // We only delete framework here, ignoring the job add-ons.
           // Because most job add-ons are patched in the creation time, so they will by deleted automatically.
           // If some add-ons are not successfully patched, they will be deleted by the watch dog service.
-          await deleteFramework(snapshot.getName());
+          await deleteFramework(
+            snapshot.getName(),
+            snapshot.getSnapshot().metadata?.namespace,
+          );
           logger.info(
             `Framework ${frameworkName} is successfully deleted. PollingTs=${pollingTs}.`,
           );

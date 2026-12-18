@@ -42,7 +42,7 @@ if (config.rbacEnabled) {
 // Transport failures may instead have a string code, such as ECONNREFUSED.
 const customObjectsClient = kc.makeApiClient(k8s.CustomObjectsApi);
 
-async function getFramework(name, namespace = 'default') {
+async function getFramework(name, namespace = 'ltp') {
   const res = await customObjectsClient.getNamespacedCustomObject({
     group: 'frameworkcontroller.microsoft.com',
     version: 'v1',
@@ -53,7 +53,7 @@ async function getFramework(name, namespace = 'default') {
   return res;
 }
 
-async function listFramework(name, namespace = 'default') {
+async function listFramework(name, namespace = 'ltp') {
   const res = await customObjectsClient.listNamespacedCustomObject({
     group: 'frameworkcontroller.microsoft.com',
     version: 'v1',
@@ -63,7 +63,7 @@ async function listFramework(name, namespace = 'default') {
   return res;
 }
 
-async function createFramework(frameworkDescription, namespace = 'default') {
+async function createFramework(frameworkDescription, namespace = frameworkDescription.metadata?.namespace || 'ltp') {
   const res = await customObjectsClient.createNamespacedCustomObject({
     group: 'frameworkcontroller.microsoft.com',
     version: 'v1',
@@ -74,7 +74,7 @@ async function createFramework(frameworkDescription, namespace = 'default') {
   return res;
 }
 
-async function patchFramework(name, data, namespace = 'default') {
+async function patchFramework(name, data, namespace = data.metadata?.namespace || 'ltp') {
   if (data.status) {
     logger.warn(
       'Modifying status field in framework is not allowed! Will delete it.',
@@ -95,7 +95,7 @@ async function patchFramework(name, data, namespace = 'default') {
   return res;
 }
 
-async function deleteFramework(name, namespace = 'default') {
+async function deleteFramework(name, namespace = 'ltp') {
   // https://github.com/kubernetes-client/javascript/blob/8151bff/src/gen/api/customObjectsApi.ts#L671C18-L671C47
   const res = await customObjectsClient.deleteNamespacedCustomObject({
     group: 'frameworkcontroller.microsoft.com',
@@ -110,7 +110,7 @@ async function deleteFramework(name, namespace = 'default') {
 
 function getFrameworkInformer(
   timeoutSeconds = 365 * 86400,
-  namespace = 'default',
+  namespace = 'ltp',
 ) {
   /*
   Usage:
@@ -151,7 +151,7 @@ function getFrameworkInformer(
 
 const coreV1Client = kc.makeApiClient(k8s.CoreV1Api);
 
-function getEventInformer(timeoutSeconds = 365 * 86400, namespace = 'default') {
+function getEventInformer(timeoutSeconds = 365 * 86400, namespace = 'ltp') {
   /*
   The usage is very like `getFrameworkInformer`. Please see the comments of `getFrameworkInformer` for reference.
 
@@ -188,7 +188,7 @@ async function createSecret(secretDef) {
   return res;
 }
 
-async function deleteSecret(name, namespace = 'default') {
+async function deleteSecret(name, namespace = 'ltp') {
   const res = await coreV1Client.deleteNamespacedSecret({
     name: name,
     namespace: namespace}

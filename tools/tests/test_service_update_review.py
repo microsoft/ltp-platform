@@ -2,6 +2,8 @@
 # Licensed under the MIT License.
 
 import json
+import hashlib
+import os
 import re
 import subprocess
 import unittest
@@ -19,6 +21,20 @@ class ReviewerRegressionTest(unittest.TestCase):
     tearDown = fixtures.ServiceRecoveryTest.tearDown
     state = fixtures.ServiceRecoveryTest.state
     make_plan = fixtures.ServiceRecoveryTest.make_plan
+
+    def test_namespace_discovery_and_recovery_journal_are_isolated(self):
+        resources = [
+            fixtures.controller("webportal", namespace="default", name="webportal-ds"),
+            fixtures.controller("job-exporter", namespace="ltp"),
+        ]
+        result = subprocess.CompletedProcess([], 0, stdout=json.dumps({"items": resources}))
+        with patch.dict(os.environ, {"PAI_NAMESPACE": "default"}):
+            updater = tool.Updater(self.root, self.args, self.updater.directory)
+            self.assertEqual(updater.path, self.updater.path)
+            old_journal = self.updater.directory / (hashlib.sha256(self.args.cluster_name.encode()).hexdigest() + ".json")
+            self.assertNotEqual(updater.path, old_journal)
+            with patch.object(tool, "run_command", return_value=result):
+                self.assertEqual(updater.discover(), ["job-exporter"])
 
     def test_no_configuration_or_resource_verification_api_remains(self):
         for name in ("PUBLIC_CONFIG_FIELDS", "PUBLIC_DEPENDENCIES", "PUBLIC_CILIUM_OPTIONS",

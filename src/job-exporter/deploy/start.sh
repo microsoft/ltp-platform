@@ -21,7 +21,7 @@
 
 pushd $(dirname "$0") > /dev/null
 
-kubectl apply --overwrite=true -f job-exporter.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f job-exporter.yaml || exit $?
 
 # Wait until the service is ready.
 PYTHONPATH="../../../deployment" python -m  k8sPaiLibrary.monitorTool.check_pod_ready_status -w -k app -v job-exporter || exit $?

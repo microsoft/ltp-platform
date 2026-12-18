@@ -20,7 +20,7 @@
 {%- if cluster_cfg['cluster']['common']['dshuttle'] == 'true' %}
 pushd $(dirname "$0") > /dev/null
 
-kubectl apply --overwrite=true -f dshuttle-worker.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f dshuttle-worker.yaml || exit $?
 
 sleep 10
 # Wait until the service is ready.

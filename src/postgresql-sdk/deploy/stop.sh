@@ -10,6 +10,6 @@ echo "Stopping PostgreSQL SDK Service..."
 # Note: Database schema and tables are NOT modified or deleted
 
 # Delete sync job if it exists
-kubectl delete job postgresql-sdk-sync --ignore-not-found=true
+kubectl --namespace=ltp delete job postgresql-sdk-sync --ignore-not-found=true
 
 popd > /dev/null

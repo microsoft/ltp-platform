@@ -5,7 +5,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: docker-registry-cache-service
-  namespace: default
+  namespace: ltp
   labels:
     app: docker-registry-cache
 spec:

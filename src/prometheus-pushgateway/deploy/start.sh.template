@@ -6,7 +6,7 @@
 {%- if cluster_cfg['cluster']['common']['prometheus-pushgateway'] == 'true' %}
 pushd $(dirname "$0") > /dev/null
 
-kubectl apply --overwrite=true -f prometheus-pushgateway.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f prometheus-pushgateway.yaml || exit $?
 
 sleep 10
 # Wait until the service is ready.

@@ -25,23 +25,23 @@ mkdir -p https-config/
 cp {{ cluster_cfg["pylon"]["ssl"]["crt_path"] }} https-config/
 cp {{ cluster_cfg["pylon"]["ssl"]["key_path"] }} https-config/
 
-kubectl create configmap https-config --from-file=https-config/ --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap https-config --from-file=https-config/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
 
 {% endif %}
 
-kubectl create configmap pylon-config --from-file=pylon-config/ --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap pylon-config --from-file=pylon-config/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
 
 {% if 'reverse-proxy' in cluster_cfg['pylon'] %}
 
-kubectl create configmap reverseproxy-config --from-file=reverseproxy-config/ --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap reverseproxy-config --from-file=reverseproxy-config/ --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
 {% endif %}
 
-kubectl apply --overwrite=true -f pylon.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f pylon.yaml || exit $?
 
 sleep 10
 # Wait until the service is ready.
 PYTHONPATH="../../../deployment" python -m  k8sPaiLibrary.monitorTool.check_pod_ready_status -w -k app -v pylon || exit $?
 
-kubectl apply --overwrite=true -f pylon-service.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f pylon-service.yaml || exit $?
 
 popd > /dev/null

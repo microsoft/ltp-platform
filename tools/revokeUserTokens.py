@@ -27,12 +27,12 @@ def revoke_all_tokens_via_api(cluster_url, bearer_token):
         return False
 
 
-def get_application_token(namespace="default", deployment_name="alertmanager", container_name="job-status-change-notification"):
+def get_application_token(namespace="ltp", deployment_name="alertmanager", container_name="job-status-change-notification"):
     """
     Retrieve PAI_BEARER_TOKEN from application deployment.
 
     Args:
-        namespace: Kubernetes namespace (default: default)
+        namespace: Kubernetes namespace (default: ltp)
         deployment_name: Name of the deployment (default: alertmanager)
         container_name: Name of the container (default: job-status-change-notification)
 

@@ -28,7 +28,7 @@ async function SyncUserLogs(nodeName) {
     const allPods = await k8sApi.listPodForAllNamespaces();
     // Find the log-manager pod running on the specified node
     const logManagerPod = allPods.items.find(pod =>
-      pod.metadata.namespace === 'default' &&
+      pod.metadata.namespace === 'ltp' &&
       pod.spec.nodeName === nodeName &&
       pod.metadata.name.includes('log-manager')
     );
@@ -195,7 +195,7 @@ const drainNode = async (nodeName) => {
     // Get all pods on the node (excluding DaemonSets)
     const allPods = await k8sApi.listPodForAllNamespaces();
     const podNames = allPods.items.filter(
-      pod => pod.metadata.namespace === 'default' && pod.spec.nodeName === nodeName && !pod.metadata.ownerReferences?.some(ref => ref.kind === 'DaemonSet'))
+      pod => pod.metadata.namespace === 'ltp' && pod.spec.nodeName === nodeName && !pod.metadata.ownerReferences?.some(ref => ref.kind === 'DaemonSet'))
       .map(pod => pod.metadata.name);
 
     if (podNames.length === 0) {
@@ -208,7 +208,7 @@ const drainNode = async (nodeName) => {
       podNames.map(podName =>
         k8sApi.deleteNamespacedPod({
           name: podName,
-          namespace: 'default'})
+          namespace: 'ltp'})
       )
     );
 
@@ -225,7 +225,7 @@ const getRebootPod = (nodeName) => ({
   kind: 'Pod',
   metadata: {
     name: `node-rebooter-${crypto.createHash('md5').update(nodeName).digest('hex').slice(0, 10)}`, // Shortened for safety
-    namespace: 'default',
+    namespace: 'ltp',
     labels: { 'created-by': 'alert-handler' },
   },
   spec: {
@@ -299,7 +299,7 @@ const rebootNode = async (nodeName) => {
   const name = pod.metadata.name;
   const readRebootPod = async () => {
     try {
-      return await k8sApi.readNamespacedPod({ name, namespace: 'default' });
+      return await k8sApi.readNamespacedPod({ name, namespace: 'ltp' });
     } catch (error) {
       if (error.code === 404) {
         return null;
@@ -327,7 +327,7 @@ const rebootNode = async (nodeName) => {
     try {
       await k8sApi.deleteNamespacedPod({
         name,
-        namespace: 'default',
+        namespace: 'ltp',
         body: { preconditions: { uid: existing.metadata.uid } },
       });
     } catch (error) {
@@ -345,7 +345,7 @@ const rebootNode = async (nodeName) => {
 
   await cordonNode(nodeName);
   await drainNode(nodeName);
-  await k8sApi.createNamespacedPod({ namespace: 'default', body: pod });
+  await k8sApi.createNamespacedPod({ namespace: 'ltp', body: pod });
 };
 
 const rebootNodes = async (req, res) => {
@@ -475,7 +475,7 @@ const fixNvidiaGPULowPerf = (req, res) => {
       jobInfo.minorNumber,
     );
     k8sApi
-      .createNamespacedJob({namespace: 'default', body: job})
+      .createNamespacedJob({namespace: 'ltp', body: job})
       .then((response) => {
         logger.info(
           `Successfully start job ${jobInfo.jobName} for GPU Low Performance issue in node: ${jobInfo.nodeName}, minor number: ${jobInfo.minorNumber}`,

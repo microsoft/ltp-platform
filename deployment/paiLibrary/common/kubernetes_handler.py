@@ -99,7 +99,7 @@ def list_all_nodes(PAI_KUBE_CONFIG_PATH, include_uninitialized = True):
 
 
 
-def get_configmap(PAI_KUBE_CONFIG_DEFAULT_LOCATION, name, namespace = "default"):
+def get_configmap(PAI_KUBE_CONFIG_DEFAULT_LOCATION, name, namespace="ltp"):
 
     api_instance = get_kubernetes_corev1api(PAI_KUBE_CONFIG_PATH=PAI_KUBE_CONFIG_DEFAULT_LOCATION)
 
@@ -128,7 +128,7 @@ def get_configmap(PAI_KUBE_CONFIG_DEFAULT_LOCATION, name, namespace = "default")
 
 
 
-def update_configmap(PAI_KUBE_CONFIG_DEFAULT_LOCATION, name, data_dict, namespace = "default"):
+def update_configmap(PAI_KUBE_CONFIG_DEFAULT_LOCATION, name, data_dict, namespace="ltp"):
 
     api_instance = get_kubernetes_corev1api(PAI_KUBE_CONFIG_PATH=PAI_KUBE_CONFIG_DEFAULT_LOCATION)
 

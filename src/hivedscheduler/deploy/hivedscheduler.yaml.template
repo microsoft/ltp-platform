@@ -19,7 +19,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: hivedscheduler-hs
-  namespace: default
+  namespace: ltp
 spec:
   serviceName: hivedscheduler-hs
   selector:
@@ -65,7 +65,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: hivedscheduler-ds-{{ vc }}
-  namespace: default
+  namespace: ltp
 spec:
   serviceName: hivedscheduler-ds-{{ vc }}
   selector:

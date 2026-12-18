@@ -28,7 +28,7 @@ const cleanFinishedRebootPods = () => {
 
   const k8sApi = kc.makeApiClient(k8s.CoreV1Api);
 
-  k8sApi.listNamespacedPod({namespace: 'default'}).then((res) => {
+  k8sApi.listNamespacedPod({namespace: 'ltp'}).then((res) => {
     const pods = res.items;
     const rebootPods = pods.filter(pod => pod.metadata.name.includes('node-rebooter') && pod.status.containerStatuses.some(status => status.state.terminated && status.state.terminated.reason === 'ContainerStatusUnknown'));
     if (rebootPods.length > 0) {
@@ -37,7 +37,7 @@ const cleanFinishedRebootPods = () => {
       logger.info('No rebooting pods to be cleaned.');
     }
     rebootPods.forEach(pod => {
-      k8sApi.deleteNamespacedPod({name: pod.metadata.name, namespace: 'default'}).then(() => {
+      k8sApi.deleteNamespacedPod({name: pod.metadata.name, namespace: 'ltp'}).then(() => {
         logger.info(`Successfully deleted rebooting pod ${pod.metadata.name}`);
       }).catch((err) => {
         logger.error(`Failed to delete rebooting pod ${pod.metadata.name}: ${err}`);

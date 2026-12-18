@@ -19,6 +19,6 @@
 
 set -e  # Exit on any error
 
-kubectl delete --ignore-not-found --now deployment/dashboard-data-backup
+kubectl --namespace=ltp delete --ignore-not-found --now deployment/dashboard-data-backup
 
 popd > /dev/null

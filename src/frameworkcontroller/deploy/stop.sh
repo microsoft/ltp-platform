@@ -22,16 +22,16 @@ pushd $(dirname "$0") > /dev/null
 PYTHONPATH="../../../deployment" python -m k8sPaiLibrary.maintaintool.update_resource \
     --operation delete --resource statefulset --name frameworkcontroller-sts
 
-if kubectl get configmap | grep -q "frameworkcontroller-config"; then
-    kubectl delete configmap frameworkcontroller-config || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "frameworkcontroller-config"; then
+    kubectl --namespace=ltp delete configmap frameworkcontroller-config || exit $?
 fi
 
-if kubectl get clusterrolebinding | grep -q "frameworkcontroller-role-binding"; then
-    kubectl delete clusterrolebinding frameworkcontroller-role-binding || exit $?
+if kubectl --namespace=ltp get clusterrolebinding | grep -q "frameworkcontroller-role-binding"; then
+    kubectl --namespace=ltp delete clusterrolebinding frameworkcontroller-role-binding || exit $?
 fi
 
-if kubectl get serviceaccount | grep -q "frameworkcontroller-account"; then
-    kubectl delete serviceaccount frameworkcontroller-account || exit $?
+if kubectl --namespace=ltp get serviceaccount | grep -q "frameworkcontroller-account"; then
+    kubectl --namespace=ltp delete serviceaccount frameworkcontroller-account || exit $?
 fi
 
 popd > /dev/null

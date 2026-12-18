@@ -25,7 +25,7 @@ pushd $(dirname "$0") > /dev/null
 
 i=0
 
-while !  kubectl get configmap | grep -q "grafana-configuration" 
+while !  kubectl --namespace=ltp get configmap | grep -q "grafana-configuration"
 do
   sleep 3
   echo "grafana-configuration configmap does not exist, try to create grafana configmap"
@@ -37,7 +37,7 @@ do
   fi
 done
 
-kubectl apply --overwrite=true -f grafana.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f grafana.yaml || exit $?
 
 sleep 10
 # wait until the service is ready.

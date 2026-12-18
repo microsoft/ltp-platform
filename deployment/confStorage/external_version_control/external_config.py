@@ -76,7 +76,7 @@ class getting_external_config:
         configmap_data_dict = kubernetes_handler.get_configmap(KUBE_CONFIG_PATH, "pai-external-storage-conf")
         if configmap_data_dict is None:
             self.logger.error("Unable to get the external storage configuration from k8s cluster.")
-            self.logger.error("Please check the configmap named [pai-external-storage] in the namespace [default].")
+            self.logger.error("Please check the configmap named [pai-external-storage] in the namespace [ltp].")
             sys.exit(1)
 
         self.external_storage_configuration = yaml.load(configmap_data_dict["data"]["external-storage-conf"], yaml.SafeLoader)

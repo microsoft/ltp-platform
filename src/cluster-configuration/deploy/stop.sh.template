@@ -19,43 +19,43 @@
 
 pushd $(dirname "$0") > /dev/null
 
-if kubectl get configmap | grep -q "host-configuration"; then
-    kubectl delete configmap host-configuration || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "host-configuration"; then
+    kubectl --namespace=ltp delete configmap host-configuration || exit $?
 fi
 
-if kubectl get configmap | grep -q "docker-credentials"; then
-    kubectl delete configmap docker-credentials || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "docker-credentials"; then
+    kubectl --namespace=ltp delete configmap docker-credentials || exit $?
 fi
 
-if kubectl get configmap | grep -q "gpu-configuration"; then
-    kubectl delete configmap gpu-configuration || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "gpu-configuration"; then
+    kubectl --namespace=ltp delete configmap gpu-configuration || exit $?
 fi
 
-if kubectl get configmap | grep -q "pai-version"; then
-    kubectl delete configmap pai-version || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "pai-version"; then
+    kubectl --namespace=ltp delete configmap pai-version || exit $?
 fi
 
-if kubectl get configmap | grep -q "k8s-version"; then
-    kubectl delete configmap k8s-version || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "k8s-version"; then
+    kubectl --namespace=ltp delete configmap k8s-version || exit $?
 fi
 
-if kubectl get configmap | grep -q "k8s-etc-hosts"; then
-    kubectl delete configmap k8s-etc-hosts || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "k8s-etc-hosts"; then
+    kubectl --namespace=ltp delete configmap k8s-etc-hosts || exit $?
 fi
-kubectl delete job write-etc-hosts --ignore-not-found || exit $?
+kubectl --namespace=ltp delete job write-etc-hosts --ignore-not-found || exit $?
 
 {% if cluster_cfg['cluster']['docker-registry']['secret-name'] %}
-if kubectl get secret -n default | grep -q "{{ cluster_cfg['cluster']['docker-registry']['secret-name'] }}"; then
-    kubectl delete secret {{ cluster_cfg['cluster']['docker-registry']['secret-name'] }} -n default || exit $?
+if kubectl --namespace=ltp get secret | grep -q "{{ cluster_cfg['cluster']['docker-registry']['secret-name'] }}"; then
+    kubectl --namespace=ltp delete secret {{ cluster_cfg['cluster']['docker-registry']['secret-name'] }} || exit $?
 fi
 
-if kubectl get secret -n kube-system | grep -q "{{ cluster_cfg['cluster']['docker-registry']['secret-name'] }}"; then
-    kubectl delete secret {{ cluster_cfg['cluster']['docker-registry']['secret-name'] }} -n kube-system || exit $?
+if kubectl --namespace=kube-system get secret | grep -q "{{ cluster_cfg['cluster']['docker-registry']['secret-name'] }}"; then
+    kubectl --namespace=kube-system delete secret {{ cluster_cfg['cluster']['docker-registry']['secret-name'] }} || exit $?
 fi
 {% endif %}
 
-if kubectl get priorityclass | grep -q "pai-daemon-priority"; then
-    kubectl delete priorityclass pai-daemon-priority || exit $?
+if kubectl --namespace=ltp get priorityclass | grep -q "pai-daemon-priority"; then
+    kubectl --namespace=ltp delete priorityclass pai-daemon-priority || exit $?
 fi
 
 popd > /dev/null

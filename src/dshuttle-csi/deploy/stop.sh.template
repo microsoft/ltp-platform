@@ -20,12 +20,12 @@
 {%- if cluster_cfg['cluster']['common']['dshuttle'] == 'true' %}
 pushd $(dirname "$0") > /dev/null
 
-if kubectl get daemonset | grep -q "dshuttle-csi-daemon"; then
-    kubectl delete daemonset dshuttle-csi-daemon || exit $?
+if kubectl --namespace=ltp get daemonset | grep -q "dshuttle-csi-daemon"; then
+    kubectl --namespace=ltp delete daemonset dshuttle-csi-daemon || exit $?
 fi
 
-if kubectl get csidriver | grep -q "dshuttle"; then
-    kubectl delete csidriver dshuttle || exit $?
+if kubectl --namespace=ltp get csidriver | grep -q "dshuttle"; then
+    kubectl --namespace=ltp delete csidriver dshuttle || exit $?
 fi
 
 popd > /dev/null

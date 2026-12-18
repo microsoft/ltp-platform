@@ -19,7 +19,8 @@
 
 pushd $(dirname "$0") > /dev/null
 
+# RBAC includes explicitly scoped resources in both the platform and pai-storage namespaces.
 kubectl apply --overwrite=true -f rbac.yaml || exit $?
-kubectl create configmap runtime-exit-spec-configuration --from-file=runtime-exit-spec.yaml --dry-run -o yaml | kubectl apply --overwrite=true -f - || exit $?
+kubectl --namespace=ltp create configmap runtime-exit-spec-configuration --from-file=runtime-exit-spec.yaml --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
 
 popd > /dev/null

@@ -14,6 +14,7 @@ function loadPoller(error, fetchError) {
   const frameworkEvents = [];
   const snapshot = {
     getName: () => 'completed-framework',
+    getSnapshot: () => ({}),
     getString: () => '{"name":"completed-framework"}',
     setFailed: () => events.push('FAILED'),
   };

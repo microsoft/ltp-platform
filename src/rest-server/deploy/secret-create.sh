@@ -19,17 +19,17 @@
 
 pushd $(dirname "$0") > /dev/null
 
-if [[ ! $(kubectl get namespace | grep pai-storage) ]]; then
+if [[ ! $(kubectl --namespace=ltp get namespace | grep pai-storage) ]]; then
     echo "Creating namespace pai-storage."
-    kubectl create ns pai-storage || exit $?
+    kubectl --namespace=ltp create ns pai-storage || exit $?
 fi
 
-if [[ ! $(kubectl get secrets --namespace pai-storage | grep storage-config) ]]; then
-    kubectl create secret generic storage-config -n pai-storage --from-literal=empty='{"name":"empty","default":false}' --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+if [[ ! $(kubectl --namespace=pai-storage get secrets | grep storage-config) ]]; then
+    kubectl --namespace=pai-storage create secret generic storage-config --from-literal=empty='{"name":"empty","default":false}' --dry-run=client -o yaml | kubectl --namespace=pai-storage apply --overwrite=true -f - || exit $?
 fi
 
-if [[ ! $(kubectl get secrets --namespace pai-storage | grep storage-server) ]]; then
-    kubectl create secret generic storage-server -n pai-storage --from-literal=empty='{"spn":"empty","type":"other"}' --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+if [[ ! $(kubectl --namespace=pai-storage get secrets | grep storage-server) ]]; then
+    kubectl --namespace=pai-storage create secret generic storage-server --from-literal=empty='{"spn":"empty","type":"other"}' --dry-run=client -o yaml | kubectl --namespace=pai-storage apply --overwrite=true -f - || exit $?
 fi
 
 popd > /dev/null

@@ -223,7 +223,8 @@ def lifecycle_input(command, cluster_name):
 class Updater:
     def __init__(self, root, args, state_dir):
         self.root, self.args, self.directory = root, args, state_dir
-        self.path = state_dir / (hashlib.sha256(args.cluster_name.encode()).hexdigest() + ".json")
+        identity = args.cluster_name + "\0ltp"
+        self.path = state_dir / (hashlib.sha256(identity.encode()).hexdigest() + ".json")
         self.operation_lock = self.path.with_suffix(".operation.lock")
         self.state = None
         self.manifest = root / "contrib/aks/k8s-deploy/cilium.yaml"
@@ -305,8 +306,8 @@ class Updater:
         for resource in json.loads(result.stdout)["items"]:
             meta, kind = resource["metadata"], resource["kind"]
             name, namespace = meta["name"], meta.get("namespace", "default")
-            service = CONTROLLERS.get((kind, name)) if namespace == "default" else None
-            if namespace == "default" and kind == "StatefulSet":
+            service = CONTROLLERS.get((kind, name)) if namespace == "ltp" else None
+            if namespace == "ltp" and kind == "StatefulSet":
                 for prefix, owner in (("cluster-local-storage-sts-", "cluster-local-storage"),
                                       ("hivedscheduler-ds-", "hivedscheduler")):
                     if (name.startswith(prefix) and len(name) > len(prefix)

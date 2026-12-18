@@ -5,7 +5,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: watchdog-account
-  namespace: default
+  namespace: ltp
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -29,11 +29,11 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: watchdog-role-binding
-  namespace: default
+  namespace: ltp
 subjects:
   - kind: ServiceAccount
     name: watchdog-account
-    namespace: default
+    namespace: ltp
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole

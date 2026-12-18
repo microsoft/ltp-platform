@@ -91,6 +91,7 @@ const convertVolumeDetail = async (pvc) => {
   }
 
   const pv = response.data;
+  let secretNamespace = pvc.metadata.namespace;
   if (pv.spec.nfs) {
     storage.type = 'nfs';
     storage.data = {
@@ -106,6 +107,7 @@ const convertVolumeDetail = async (pvc) => {
     };
     storage.readOnly = pv.spec.azureFile.readOnly === true;
     storage.secretName = pv.spec.azureFile.secretName;
+    secretNamespace = pv.spec.azureFile.secretNamespace || secretNamespace;
   } else if (pv.spec.flexVolume) {
     if (pv.spec.flexVolume.driver === 'azure/blobfuse') {
       storage.type = 'azureBlob';
@@ -124,6 +126,7 @@ const convertVolumeDetail = async (pvc) => {
     storage.readOnly = pv.spec.flexVolume.readOnly === true;
     if (pv.spec.flexVolume.secretRef) {
       storage.secretName = pv.spec.flexVolume.secretRef.name;
+      secretNamespace = pv.spec.flexVolume.secretRef.namespace || secretNamespace;
     }
     if (pv.spec.flexVolume.options.mountoptions) {
       storage.mountOptions = pv.spec.flexVolume.options.mountoptions.split(',');
@@ -156,7 +159,14 @@ const convertVolumeDetail = async (pvc) => {
   }
 
   if (storage.secretName) {
-    const secretData = await secret.get('default', storage.secretName);
+    const secretData = await secret.get(secretNamespace, storage.secretName);
+    if (secretData == null) {
+      throw createError(
+        'Internal Server Error',
+        'UnknownError',
+        `Secret ${secretNamespace}/${storage.secretName} referenced by persistent volume ${storage.volumeName} is not found.`,
+      );
+    }
     if (storage.type === 'azureFile') {
       storage.data.accountName = secretData.azurestorageaccountname;
       storage.data.accountKey = secretData.azurestorageaccountkey;
@@ -198,7 +208,7 @@ const list = async (userName, filterDefault = false) => {
 
           response = await kubernetes
             .getClient()
-            .get('/api/v1/namespaces/default/persistentvolumeclaims');
+            .get('/api/v1/namespaces/ltp/persistentvolumeclaims');
 
           const endTime = Date.now();
           logger.info(`[${logId}] ${new Date(endTime).toISOString()} - Finished listing storage, response time: ${endTime - startTime}ms`);
@@ -269,7 +279,7 @@ const get = async (storageName, userName) => {
           logger.info(`[${logId}] ${new Date(startTime).toISOString()} - Starting to get storage`);
           response = await kubernetes
           .getClient()
-          .get(`/api/v1/namespaces/default/persistentvolumeclaims/${storageName}`);
+          .get(`/api/v1/namespaces/ltp/persistentvolumeclaims/${storageName}`);
           
           const endTime = Date.now();
           logger.info(`[${logId}] ${new Date(endTime).toISOString()} - Finished getting storage, response time: ${endTime - startTime}ms`);

@@ -2,7 +2,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: pvc-user-logs
-  namespace: default
+  namespace: ltp
 spec:
   accessModes:
     - ReadWriteMany
@@ -17,7 +17,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: pvc-prometheus-blob
-  namespace: default
+  namespace: ltp
 spec:
   accessModes:
     - ReadWriteMany
@@ -32,7 +32,7 @@ kind: PersistentVolumeClaim
 apiVersion: v1
 metadata:
   name: pvc-prometheus-disk
-  namespace: default
+  namespace: ltp
 spec:
   accessModes:
     - ReadWriteOnce

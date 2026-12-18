@@ -91,7 +91,7 @@ class service_management_refresh:
                         self.logger.error("Label defined error, " + rule['in'] + " isn't supported in layout.yaml machinelist.")
                     nodes = self.label_map[rule['in']]
                     for nodename in nodes:
-                        cmd_checkservice = "kubectl get po -o wide | grep " + nodename + " | grep -q " + service_name
+                        cmd_checkservice = "kubectl --namespace=ltp get po -o wide | grep " + nodename + " | grep -q " + service_name
                         if not linux_shell.execute_shell_return(cmd_checkservice, ""):
                             self.logger.info("Start service " + service_name + " from Node " + nodename +
                                              " for its deployment label is labeled on this node according to the cluster-configuration machinelist but service isn't running.")
@@ -99,7 +99,7 @@ class service_management_refresh:
                             linux_shell.execute_shell("/bin/bash " + start_script, err_msg_prefix + " start service " + service_name)
 
                     # If service run on not labeled node, delete it.
-                    cmd = "kubectl get po -o wide | grep " + service_name
+                    cmd = "kubectl --namespace=ltp get po -o wide | grep " + service_name
                     res = linux_shell.execute_shell_with_output(cmd, "")
                     items = res.split("\n")
                     nodes_has_service = dict()
@@ -111,7 +111,7 @@ class service_management_refresh:
                         if n not in nodes:
                             self.logger.info("Service " + service_name + " should not run on " + n +
                                              " according to its deploy-rules of service.yaml config file. Deleting...")
-                            cmd = "kubectl delete pod " + nodes_has_service[n]
+                            cmd = "kubectl --namespace=ltp delete pod " + nodes_has_service[n]
                             linux_shell.execute_shell(cmd, err_msg_prefix + cmd)
 
                 # for 'notin' rule, it's Daemonset, needn't do anything

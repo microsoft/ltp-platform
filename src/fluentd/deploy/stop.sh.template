@@ -20,12 +20,12 @@
 {%- if cluster_cfg['cluster']['common']['job-history'] == 'true' %}
 pushd $(dirname "$0") > /dev/null
 
-if kubectl get daemonset | grep -q "fluentd-ds"; then
-    kubectl delete ds fluentd-ds
+if kubectl --namespace=ltp get daemonset | grep -q "fluentd-ds"; then
+    kubectl --namespace=ltp delete ds fluentd-ds
 fi
 
-if kubectl get configmap | grep -q "fluentd-config"; then
-    kubectl delete configmap fluentd-config || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "fluentd-config"; then
+    kubectl --namespace=ltp delete configmap fluentd-config || exit $?
 fi
 
 popd > /dev/null

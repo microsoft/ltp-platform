@@ -38,7 +38,7 @@ export const getServiceView = async callback => {
     wrapper(async () => client.kubernetes.getK8sNodes()),
     wrapper(async () =>
       client.kubernetes.getK8sPods({
-        namespace: 'default',
+        namespace: 'ltp',
         labelSelector: 'app',
       }),
     ),

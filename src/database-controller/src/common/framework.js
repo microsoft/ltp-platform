@@ -132,6 +132,7 @@ class Snapshot {
       'apiVersion',
       'kind',
       'metadata.name',
+      'metadata.namespace',
       'metadata.labels',
       'metadata.annotations',
       'spec',
@@ -527,19 +528,31 @@ class AddOns {
   silentDelete() {
     // do not await for delete
     this._configSecretDef &&
-      k8s.deleteSecret(this._configSecretDef.metadata.name).catch(logError);
+      k8s.deleteSecret(
+        this._configSecretDef.metadata.name,
+        this._configSecretDef.metadata.namespace,
+      ).catch(logError);
     this._userExtensionSecretDef &&
       k8s
-        .deleteSecret(this._userExtensionSecretDef.metadata.name)
+        .deleteSecret(
+          this._userExtensionSecretDef.metadata.name,
+          this._userExtensionSecretDef.metadata.namespace,
+        )
         .catch(logError);
     this._priorityClassDef &&
       k8s
         .deletePriorityClass(this._priorityClassDef.metadata.name)
         .catch(logError);
     this._dockerSecretDef &&
-      k8s.deleteSecret(this._dockerSecretDef.metadata.name).catch(logError);
+      k8s.deleteSecret(
+        this._dockerSecretDef.metadata.name,
+        this._dockerSecretDef.metadata.namespace,
+      ).catch(logError);
     this._tokenSecretDef &&
-      k8s.deleteSecret(this._tokenSecretDef.metadata.name).catch(logError);
+      k8s.deleteSecret(
+        this._tokenSecretDef.metadata.name,
+        this._tokenSecretDef.metadata.namespace,
+      ).catch(logError);
   }
 
   getUpdate() {
@@ -627,9 +640,9 @@ function silentSynchronizeRequest(snapshot, addOns) {
   }
 }
 
-function silentDeleteFramework(name) {
+function silentDeleteFramework(name, namespace) {
   try {
-    k8s.deleteFramework(name).catch(logError);
+    k8s.deleteFramework(name, namespace).catch(logError);
   } catch (err) {
     logError(err);
   }

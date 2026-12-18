@@ -19,28 +19,28 @@
 
 pushd $(dirname "$0") > /dev/null
 
-if kubectl get configmap | grep -q "runtime-exit-spec-configuration"; then
-  kubectl delete configmap runtime-exit-spec-configuration || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "runtime-exit-spec-configuration"; then
+  kubectl --namespace=ltp delete configmap runtime-exit-spec-configuration || exit $?
 fi
 
-if kubectl get serviceaccount | grep -q "runtime-account"; then
-    kubectl delete serviceaccount runtime-account || exit $?
+if kubectl --namespace=ltp get serviceaccount | grep -q "runtime-account"; then
+    kubectl --namespace=ltp delete serviceaccount runtime-account || exit $?
 fi
 
-if kubectl get clusterrolebinding | grep -q "runtime-framework-role-binding"; then
-    kubectl delete clusterrolebinding runtime-framework-role-binding || exit $?
+if kubectl --namespace=ltp get clusterrolebinding | grep -q "runtime-framework-role-binding"; then
+    kubectl --namespace=ltp delete clusterrolebinding runtime-framework-role-binding || exit $?
 fi
 
-if kubectl get rolebinding | grep -q "runtime-storage-role-binding"; then
-    kubectl delete rolebinding runtime-storage-role-binding || exit $?
+if kubectl --namespace=pai-storage get rolebinding | grep -q "runtime-storage-role-binding"; then
+    kubectl --namespace=pai-storage delete rolebinding runtime-storage-role-binding || exit $?
 fi
 
-if kubectl get clusterrole | grep -q "runtime-framework-role"; then
-    kubectl delete clusterrole runtime-framework-role || exit $?
+if kubectl --namespace=ltp get clusterrole | grep -q "runtime-framework-role"; then
+    kubectl --namespace=ltp delete clusterrole runtime-framework-role || exit $?
 fi
 
-if kubectl get role | grep -q "runtime-storage-role"; then
-    kubectl delete role runtime-storage-role || exit $?
+if kubectl --namespace=pai-storage get role | grep -q "runtime-storage-role"; then
+    kubectl --namespace=pai-storage delete role runtime-storage-role || exit $?
 fi
 
 popd > /dev/null

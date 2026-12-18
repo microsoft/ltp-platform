@@ -19,24 +19,24 @@
 
 pushd $(dirname "$0") > /dev/null
 
-if kubectl get daemonset | grep -q "pylon-ds"; then
-    kubectl delete ds pylon-ds || exit $?
+if kubectl --namespace=ltp get daemonset | grep -q "pylon-ds"; then
+    kubectl --namespace=ltp delete ds pylon-ds || exit $?
 fi
 
-# if kubectl get service | grep -q "pylon"; then
-#     kubectl delete service pylon-service || exit $?
+# if kubectl --namespace=ltp get service | grep -q "pylon"; then
+#     kubectl --namespace=ltp delete service pylon-service || exit $?
 # fi
 
-if kubectl get configmap | grep -q "https-config"; then
-    kubectl delete configmap https-config || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "https-config"; then
+    kubectl --namespace=ltp delete configmap https-config || exit $?
 fi
 
-if kubectl get configmap | grep -q "pylon-config"; then
-    kubectl delete configmap pylon-config || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "pylon-config"; then
+    kubectl --namespace=ltp delete configmap pylon-config || exit $?
 fi
 
-if kubectl get configmap | grep -q "reverseproxy-config"; then
-    kubectl delete configmap reverseproxy-config || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "reverseproxy-config"; then
+    kubectl --namespace=ltp delete configmap reverseproxy-config || exit $?
 fi
 
 popd > /dev/null

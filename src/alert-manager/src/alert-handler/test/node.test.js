@@ -22,7 +22,7 @@ const request = (...nodes) => ({
   },
 });
 
-function loadController(overrides = {}) {
+function loadController(overrides = {}, namespace = '') {
   const calls = [];
   const defaults = {
     readNamespacedPod: async () => {
@@ -33,7 +33,7 @@ function loadController(overrides = {}) {
       items: ['node-a', 'node-b'].map((nodeName) => ({
         metadata: {
           name: `log-manager-${nodeName}`,
-          namespace: 'default',
+          namespace: 'ltp',
           ownerReferences: [{ kind: 'DaemonSet' }],
         },
         spec: { nodeName },
@@ -73,7 +73,7 @@ function loadController(overrides = {}) {
       if (name === 'crypto') return require('node:crypto');
       throw new Error(`Unexpected dependency: ${name}`);
     },
-    process: { stdout: {}, stderr: {}, stdin: {} },
+    process: { env: { PAI_NAMESPACE: namespace }, stdout: {}, stderr: {}, stdin: {} },
     console: { error() {} },
     setTimeout: (callback) => queueMicrotask(callback),
   };
@@ -112,9 +112,35 @@ test('duplicate firing alerts create one MCR reboot pod after cordoning', async 
   const creates = controller.callsTo('createNamespacedPod');
   assert.equal(creates.length, 1);
   const pod = creates[0].args[0].body;
+  assert.equal(creates[0].args[0].namespace, 'ltp');
   assert.equal(pod.spec.containers[0].image, 'mcr.microsoft.com/mirror/docker/library/busybox:1.35');
   assert.equal(pod.spec.nodeSelector['kubernetes.io/hostname'], 'node-a');
   assert.ok(controller.calls.indexOf(controller.callsTo('patchNode')[0]) < controller.calls.indexOf(creates[0]));
+});
+
+test('reboot actions ignore namespace env and leave historical pods alone', async () => {
+  const controller = loadController({
+    listPodForAllNamespaces: async () => ({
+      items: ['default', 'ltp'].map((namespace) => ({
+        metadata: { name: `${namespace}-workload`, namespace },
+        spec: { nodeName: 'node-a' },
+      })),
+    }),
+  }, 'default');
+  const res = response();
+
+  await controller.rebootNodes(request('node-a'), res);
+
+  assert.equal(res.code, 200);
+  const read = controller.callsTo('readNamespacedPod')[0].args[0];
+  assert.equal(read.namespace, 'ltp');
+  const deletion = controller.callsTo('deleteNamespacedPod')[0].args[0];
+  assert.equal(deletion.namespace, 'ltp');
+  assert.equal(deletion.name, 'ltp-workload');
+  assert.equal(controller.callsTo('deleteNamespacedPod').length, 1);
+  const creation = controller.callsTo('createNamespacedPod')[0].args[0];
+  assert.equal(creation.namespace, 'ltp');
+  assert.equal(creation.body.metadata.namespace, 'ltp');
 });
 
 test('a failed node returns 500 and names only failed nodes', async () => {
@@ -161,7 +187,7 @@ test('a completed pod is deleted by UID and disappears before a new reboot', asy
       assert.equal(res.code, 200);
       assert.equal(reads, 3);
       const removal = controller.callsTo('deleteNamespacedPod')[0];
-      assert.equal(removal.args[0].namespace, 'default');
+      assert.equal(removal.args[0].namespace, 'ltp');
       assert.equal(removal.args[0].body.preconditions.uid, 'old-pod');
       assert.ok(controller.calls.indexOf(removal) < controller.calls.indexOf(controller.callsTo('patchNode')[0]));
       assert.equal(controller.callsTo('createNamespacedPod').length, 1);

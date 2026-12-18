@@ -21,11 +21,11 @@
 
 pushd $(dirname "$0") > /dev/null
 
-kubectl create configmap ssh-public-key \
+kubectl --namespace=ltp create configmap ssh-public-key \
         --from-file="id_rsa.pub"={{ cluster_cfg["ssh-proxy"]["public-key"] }} \
-        --dry-run=client -o yaml | kubectl apply --overwrite=true -f - || exit $?
+        --dry-run=client -o yaml | kubectl --namespace=ltp apply --overwrite=true -f - || exit $?
 
-kubectl apply --overwrite=true -f ssh-proxy.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f ssh-proxy.yaml || exit $?
 
 # Wait until the service is ready.
 PYTHONPATH="../../../deployment" python -m  k8sPaiLibrary.monitorTool.check_pod_ready_status -w -k app -v ssh-proxy || exit $?

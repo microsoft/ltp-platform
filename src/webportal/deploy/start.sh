@@ -20,7 +20,7 @@
 pushd $(dirname "$0") > /dev/null
 
 
-kubectl apply --overwrite=true -f webportal.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f webportal.yaml || exit $?
 
 sleep 10
 # Wait until the service is ready.

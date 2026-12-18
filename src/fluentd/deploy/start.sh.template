@@ -20,8 +20,8 @@
 {%- if cluster_cfg['cluster']['common']['job-history'] == 'true' %}
 pushd $(dirname "$0") > /dev/null
 
-kubectl apply --overwrite=true -f fluentd-config.yaml || exit $?
-kubectl apply --overwrite=true -f fluentd.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f fluentd-config.yaml || exit $?
+kubectl --namespace=ltp apply --overwrite=true -f fluentd.yaml || exit $?
 
 sleep 10
 # Wait until the service is ready.

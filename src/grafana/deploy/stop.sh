@@ -19,13 +19,13 @@
 
 pushd $(dirname "$0") > /dev/null
 
-if kubectl get deployments | grep -q "grafana"; then
-    kubectl delete deployment grafana || exit $?
+if kubectl --namespace=ltp get deployments | grep -q "grafana"; then
+    kubectl --namespace=ltp delete deployment grafana || exit $?
 fi
 
 
-if kubectl get configmap | grep -q "grafana-configuration"; then
-    kubectl delete configmap grafana-configuration || exit $?
+if kubectl --namespace=ltp get configmap | grep -q "grafana-configuration"; then
+    kubectl --namespace=ltp delete configmap grafana-configuration || exit $?
 fi
 
 
