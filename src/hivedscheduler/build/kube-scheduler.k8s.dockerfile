@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-FROM golang:1.26.12 AS builder
+FROM golang:1.27.5 AS builder
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -26,13 +26,13 @@ RUN go work edit -go=1.26.12 && \
       (cd "$dir" && go get github.com/google/cel-go@v0.29.0) || true; \
       (cd "$dir" && go get golang.org/x/crypto@v0.56.0) || true; \
     done && \
-    go get golang.org/x/net@v0.62.0 && \
+    go get golang.org/x/net@v0.64.0 && \
     go get go.opentelemetry.io/otel/sdk@v1.47.0 \
       go.opentelemetry.io/otel/trace@v1.47.0 && \
     go work sync && \
     go work vendor
 
-RUN GOTOOLCHAIN=go1.26.12 KUBE_BUILD_PLATFORMS=linux/${TARGETARCH} \
+RUN GOTOOLCHAIN=go1.27.5 KUBE_BUILD_PLATFORMS=linux/${TARGETARCH} \
     make WHAT=cmd/kube-scheduler
 
 RUN git init /go/release && \
