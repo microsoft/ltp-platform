@@ -15,13 +15,13 @@
 # DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-ARG PROMETHEUS_BUILDER_IMAGE=quay.io/prometheus/golang-builder:1.26-base
+ARG PROMETHEUS_BUILDER_IMAGE=quay.io/prometheus/golang-builder:1.27-base
 ARG PROMETHEUS_VERSION=v3.14.0
 ARG TARGETOS
 ARG TARGETARCH
 
 FROM ${PROMETHEUS_BUILDER_IMAGE} AS builder
-ENV GOTOOLCHAIN=go1.26.12
+ENV GOTOOLCHAIN=go1.27.5
 ARG PROMETHEUS_VERSION
 ARG TARGETOS
 ARG TARGETARCH
@@ -32,9 +32,9 @@ RUN git clone --depth 1 --branch ${PROMETHEUS_VERSION} \
 
 RUN go get github.com/go-openapi/swag/jsonutils@v0.27.1 \
       github.com/go-openapi/swag/yamlutils@v0.27.1 \
-      golang.org/x/crypto@v0.58.0 \
+      golang.org/x/crypto@v0.60.0 \
       google.golang.org/grpc@v1.83.2 \
-      golang.org/x/net@v0.62.0 \
+      golang.org/x/net@v0.64.0 \
       go.opentelemetry.io/otel/sdk@v1.47.0 \
       go.opentelemetry.io/otel/trace@v1.47.0 && \
     go mod tidy && \

@@ -1,4 +1,4 @@
-FROM golang:1.26.12 AS builder
+FROM golang:1.27.5 AS builder
 
 RUN git clone --branch v0.70.1 --depth 1 https://github.com/fatedier/frp.git /frp
 WORKDIR /frp

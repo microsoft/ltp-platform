@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-ARG PROMETHEUS_BUILDER_IMAGE=quay.io/prometheus/golang-builder:1.26-base
+ARG PROMETHEUS_BUILDER_IMAGE=quay.io/prometheus/golang-builder:1.27-base
 ARG ALERTMANAGER_VERSION=v0.34.1
 ARG NODE_VERSION=24
 ARG TARGETOS
@@ -22,7 +22,7 @@ RUN git clone --depth 1 --branch ${ALERTMANAGER_VERSION} \
 RUN make -C ui/app build
 
 FROM ${PROMETHEUS_BUILDER_IMAGE} AS builder
-ENV GOTOOLCHAIN=go1.26.12
+ENV GOTOOLCHAIN=go1.27.5
 ARG ALERTMANAGER_VERSION
 ARG TARGETOS
 ARG TARGETARCH
@@ -34,9 +34,9 @@ RUN git clone --depth 1 --branch ${ALERTMANAGER_VERSION} \
 COPY --from=ui /go/src/github.com/prometheus/alertmanager/ui/app/dist ./ui/app/dist
 RUN touch ui/app/dist/.build_stamp
 
-RUN go get golang.org/x/crypto@v0.58.0 \
+RUN go get golang.org/x/crypto@v0.60.0 \
       google.golang.org/grpc@v1.83.2 \
-      golang.org/x/net@v0.62.0 \
+      golang.org/x/net@v0.64.0 \
       go.opentelemetry.io/otel/sdk@v1.47.0 \
       go.opentelemetry.io/otel/trace@v1.47.0 && \
     go mod tidy && \

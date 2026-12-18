@@ -15,13 +15,13 @@
 # DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-ARG PROMETHEUS_BUILDER_IMAGE=quay.io/prometheus/golang-builder:1.26-base
+ARG PROMETHEUS_BUILDER_IMAGE=quay.io/prometheus/golang-builder:1.27-base
 ARG NODE_EXPORTER_VERSION=v1.12.1
 ARG TARGETOS
 ARG TARGETARCH
 
 FROM ${PROMETHEUS_BUILDER_IMAGE} AS builder
-ENV GOTOOLCHAIN=go1.26.12
+ENV GOTOOLCHAIN=go1.27.5
 ARG NODE_EXPORTER_VERSION
 ARG TARGETOS
 ARG TARGETARCH
@@ -31,7 +31,7 @@ RUN git clone --depth 1 --branch ${NODE_EXPORTER_VERSION} \
     https://github.com/prometheus/node_exporter.git .
 
 RUN go get golang.org/x/crypto@v0.56.0 && \
-    go get golang.org/x/net@v0.62.0 && \
+    go get golang.org/x/net@v0.64.0 && \
     go mod tidy && \
     GOOS=${TARGETOS} GOARCH=${TARGETARCH} make build PREFIX=/out
 

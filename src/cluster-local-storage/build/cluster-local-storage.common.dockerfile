@@ -2,7 +2,7 @@
 # Licensed under the MIT License.
 
 
-FROM golang:1.26.12 AS azcopy-builder
+FROM golang:1.27.5 AS azcopy-builder
 
 ARG AZCOPY_VERSION=10.32.8
 
@@ -10,7 +10,7 @@ WORKDIR /src
 RUN git clone --depth 1 --branch "v${AZCOPY_VERSION}" \
         https://github.com/Azure/azure-storage-azcopy.git . && \
     go get golang.org/x/crypto@v0.56.0 && \
-    go get golang.org/x/net@v0.62.0 && \
+    go get golang.org/x/net@v0.64.0 && \
     go get go.opentelemetry.io/otel/sdk@v1.47.0 \
       go.opentelemetry.io/otel/trace@v1.47.0 && \
     go mod tidy && \
