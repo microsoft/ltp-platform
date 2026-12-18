@@ -1,6 +1,6 @@
 # Redis with Built-in Monitoring Tools for Node Failure Detection
 # Based on official Redis Debian image with custom monitoring capabilities
-FROM golang:1.26.12 AS gosu
+FROM golang:1.27.5 AS gosu
 
 WORKDIR /src
 
@@ -10,7 +10,7 @@ RUN go mod edit -go=1.26.12 \
  && go mod edit -toolchain=go1.26.12 \
  && go mod tidy -compat=1.26.12
 
-RUN go get -u ./... && go mod tidy -compat=1.26.12
+RUN go get github.com/moby/sys/user@v0.5.1 golang.org/x/sys@v0.51.0 && go mod tidy -compat=1.26.12
 
 RUN go mod download
 
