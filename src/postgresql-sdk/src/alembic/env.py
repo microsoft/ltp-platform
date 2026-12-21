@@ -35,7 +35,7 @@ target_metadata = Base.metadata
 # Override sqlalchemy.url from environment variable if present
 connection_str = os.getenv("POSTGRES_CONNECTION_STR")
 if connection_str:
-    config.set_main_option("sqlalchemy.url", connection_str)
+    config.set_main_option("sqlalchemy.url", connection_str.replace("%", "%%"))
 
 # Get schema name from environment or use default
 SCHEMA = os.getenv("POSTGRES_SCHEMA", "ltp_sdk")

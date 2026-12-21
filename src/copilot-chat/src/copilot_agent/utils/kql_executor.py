@@ -15,6 +15,16 @@ from azure.kusto.data.data_format import DataFormat
 from ..utils.logger import logger
 from ..config import AGENT_MODE_LOCAL
 
+
+def localize_dashboard_query(query):
+    """Remove only the paired local placeholders used by the bundled examples."""
+    return re.sub(
+        r"\bcluster\s*\(\s*'\{cluster_url\}'\s*\)\s*\.\s*"
+        r"database\s*\(\s*'\{database_name\}'\s*\)\s*\.\s*",
+        "", query,
+    )
+
+
 class KustoExecutor:
     """
     Kusto table operations wrapper.

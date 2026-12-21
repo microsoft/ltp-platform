@@ -41,6 +41,19 @@ class ServiceCalls(TestCase):
                          ["tokens/check", "users/user", "tokens/check", "tokens/check"])
         self.assertTrue(all(call.kwargs["allow_redirects"] is False for call in get.call_args_list))
 
+    def test_dashboard_normalizes_only_local_qualifiers(self):
+        query = ("let src = cluster('{cluster_url}')\n"
+                 "    .database('{database_name}')\n"
+                 "    .table('NodeActionRecord')\n"
+                 "| join cluster ( '{cluster_url}' ) . database( '{database_name}' ) . Events on Id")
+        self.assertEqual(kql.localize_dashboard_query(query),
+                         "let src = table('NodeActionRecord')\n| join Events on Id")
+        self.assertEqual(kql.localize_dashboard_query("cluster('{cluster_url}').database('{database_name}').T"), "T")
+        for other in ("cluster('other').database('{database_name}').T",
+                      "cluster('{cluster_url}').database('other').T",
+                      "cluster('other').database('other').T"):
+            self.assertEqual(kql.localize_dashboard_query(other), other)
+
     @patch.object(kql, "KustoConnectionStringBuilder")
     @patch.object(kql, "KustoClient")
     def test_dashboard_uses_readonly_query_endpoint(self, client, builder):

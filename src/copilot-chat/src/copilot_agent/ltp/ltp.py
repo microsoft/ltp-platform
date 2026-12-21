@@ -11,7 +11,7 @@ import datetime
 from ..utils.logger import logger
 
 from ..config import PROMPT_DIR
-from ..utils.kql_executor import KustoExecutor
+from ..utils.kql_executor import KustoExecutor, localize_dashboard_query
 from ..utils.llmsession import LLMSession
 from ..utils.openpai import execute_openpai_query
 from ..utils.powerbi import LTPReportProcessor
@@ -175,8 +175,7 @@ def query_powerbi(question: str, help_msg):
     k_table = ''
     if query_gen_status == 0 and isinstance(query_gen_res, str) and query_gen_res.strip():
         KQL = KustoExecutor(k_cluster, k_db, k_table)
-        # The examples qualify local tables with this exact prefix.
-        query_gen_res = query_gen_res.replace("cluster('{cluster_url}').database('{database_name}').", "")
+        query_gen_res = localize_dashboard_query(query_gen_res)
         response, response_status = KQL.execute_return_data(query_gen_res, dashboard=True)
         response_long = {"query_generated": query_gen_res, "response_from_query_execution": response}
     else:
