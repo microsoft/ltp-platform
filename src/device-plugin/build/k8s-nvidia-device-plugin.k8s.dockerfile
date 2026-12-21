@@ -18,7 +18,7 @@ RUN mkdir /artifacts
 WORKDIR /usr/src/k8s-nvidia-device-plugin
 
 RUN go get google.golang.org/grpc@v1.83.2 && \
-    go get golang.org/x/net@v0.62.0 && \
+    go get golang.org/x/net@v0.64.0 && \
     go mod tidy && \
     go mod vendor
 
