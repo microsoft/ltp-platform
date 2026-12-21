@@ -10,28 +10,38 @@
 
 [rest-server default configuration](rest-server.yaml)
 
-## How to configure rest-server section in service-configuration.yaml
+## How to configure rest-server section in services-configuration.yaml
 
-There are 2 mandatory config fields in rest-server section: `default-pai-admin-username` and `default-pai-admin-password`,
-other config fields are optional, includes:
+Only Basic authentication requires `default-pai-admin-username` and
+`default-pai-admin-password` (at least six characters). OIDC ignores legacy
+admin values and does not inject them into the Pod. Remove them from private
+OIDC configuration as well; configuration backups preserve all input fields.
+Supply `rest-server.jwt-secret` as a quoted, non-blank string in private
+`services-configuration.yaml`, including for OIDC. The server requires
+`JWT_SECRET` at startup. Neither layer generates a key or supplies a default.
+Do not commit the value. Keep the same private signing key across replicas
+and upgrades; replacing a shared or exposed key invalidates existing tokens.
+Set the field before deploying a generated quick-start configuration.
+Kubespray reads `jwt-secret` and both Basic admin fields from the top level
+of its private input config, plus `log-manager.admin_password`,
+`log-manager.jwt_secret` and `postgresql.passwd` in their service sections.
+AKS Engine reads `openpai_config.jwt_secret`.
+
+Optional fields include:
 
 - `server-port: 9186` The port REST server service will listen
-- `jwt-secret: pai-secret` The secret key of JSON web token
 - `jwt-expire-time` The expire time for a signed jwt token.
 - `debugging-reservation-seconds: 604800` The seconds to reserved a job container to debug.
 
 ## Generated Configuration
 
-After parsing, if you configured the rest-server the model will be like:
+Generated model excerpt (signing key omitted):
 
 ```yaml
 rest-server:
   uri: http://rest-server-host:9186/
   server-port: 9186
-  jwt-secret: pai-secret
   jwt-expire-time: "7d"
-  default-pai-admin-username: pai-admin
-  default-pai-admin-password: pai-admin-password
   schedule-port-start: 15000
   schedule-port-end: 40000
 ```

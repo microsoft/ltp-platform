@@ -345,9 +345,9 @@ spec:
         - name: PAI_TOKEN
           value: {{ cluster_cfg["alert-manager"]["pai-bearer-token"] }}
         - name: LOG_MANAGER_USERNAME
-          value: {{ cluster_cfg["alert-manager"]["node-failure-detection"]["monitor"]["log-manager-username"] | default("admin") }}
+          value: {{ cluster_cfg["log-manager"]["admin_name"] | replace('$', '$$') | tojson }}
         - name: LOG_MANAGER_PASSWORD
-          value: {{ cluster_cfg["alert-manager"]["node-failure-detection"]["monitor"]["log-manager-password"] | default("admin") }}
+          value: {{ cluster_cfg["log-manager"]["admin_password"] | replace('$', '$$') | tojson }}
 {% if "result-output-dir" in cluster_cfg["alert-manager"]["node-failure-detection"]["monitor"] %}
         - name: RESULT_OUTPUT_DIR
           value: {{ cluster_cfg["alert-manager"]["node-failure-detection"]["monitor"]["result-output-dir"] }}
@@ -461,6 +461,9 @@ spec:
       - name: pai-configuration
         configMap:
           name: pai-configuration
+          items:
+          - key: layout.yaml
+            path: layout.yaml
 {% if cluster_cfg["alert-manager"]["alert-handler"]["configured"] %}
 {% if 'email-admin' in cluster_cfg["alert-manager"]["actions-available"] %}
       - name: templates-volume

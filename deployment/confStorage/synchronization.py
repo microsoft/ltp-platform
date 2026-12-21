@@ -22,7 +22,6 @@ import logging.config
 from .external_version_control.external_config import getting_external_config
 from .external_version_control.storage_factory import get_external_storage
 from .upload import UploadConfiguration
-from ..clusterObjectModel.service_config_update import ServiceConfigUpdate
 
 
 class Synchronization:
@@ -98,9 +97,6 @@ class Synchronization:
         self.external_storage_configuration = self.get_external_storage_conf()
         with get_external_storage(self.external_storage_configuration) as configuration_path:
             self.logger.info("The temporary cluster configuration path is : {0}".format(configuration_path))
-
-            config_format_check = ServiceConfigUpdate(configuration_path)
-            config_format_check.run()
 
             conf_uploader = UploadConfiguration(configuration_path, self.kube_config_path, self.config_push_list)
             conf_uploader.run()

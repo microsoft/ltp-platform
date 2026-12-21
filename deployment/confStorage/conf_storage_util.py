@@ -18,6 +18,7 @@
 
 
 
+import base64
 import os
 import sys
 import errno
@@ -68,8 +69,9 @@ def load_yaml_config(config_path):
 
 
 def write_generated_file(generated_file, file_path):
-
-    with open(file_path, "w+") as fout:
+    fd = os.open(file_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as fout:
+        os.fchmod(fd, 0o600)
         fout.write(generated_file)
 
 
@@ -90,16 +92,111 @@ def update_cluster_id(PAI_KUBE_CONFIG_DEFAULT_LOCATION, cluster_id):
     kubernetes_handler.update_configmap(PAI_KUBE_CONFIG_DEFAULT_LOCATION, "pai-cluster-id", data_dict)
 
 
-def get_conf_configmap(PAI_KUBE_CONFIG_DEFAULT_LOCATION):
+CONFIG_NAME = "pai-configuration"
+PROJECTION = "openpai.org/layout-projection"
 
-    resp = kubernetes_handler.get_configmap(PAI_KUBE_CONFIG_DEFAULT_LOCATION, "pai-configuration")
-    if resp is None:
+
+def _read(read_resource, kind):
+    try:
+        return read_resource(CONFIG_NAME, "default")
+    except ApiException as error:
+        if error.status == 404:
+            return None
+        raise RuntimeError(f"Cannot read {CONFIG_NAME} {kind} (HTTP {error.status})") from None
+
+
+def _configuration(secret, configmap):
+    if secret is not None:
+        if secret.type != "Opaque":
+            raise ValueError("Unexpected pai-configuration Secret type")
+        try:
+            files = {key: base64.b64decode(value, validate=True).decode("utf-8")
+                     for key, value in (secret.data or {}).items()}
+        except (ValueError, TypeError):
+            raise ValueError("Invalid pai-configuration Secret encoding") from None
+    elif configmap is not None:
+        if PROJECTION in (configmap.metadata.annotations or {}):
+            raise RuntimeError("Missing pai-configuration Secret; restore it before continuing")
+        files = configmap.data or {}
+    else:
         return None
+    if not files.get("layout.yaml") or not files.get("services-configuration.yaml"):
+        raise ValueError("Incomplete pai-configuration: layout.yaml and services-configuration.yaml required")
+    return {key: value for key, value in files.items() if not key.endswith(".old")}
 
-    # return a dict
-    return resp["data"]
+
+def get_configuration(kubeconfig):
+    api = kubernetes_handler.get_kubernetes_corev1api(kubeconfig)
+    secret = _read(api.read_namespaced_secret, "Secret")
+    legacy = _read(api.read_namespaced_config_map, "ConfigMap") if secret is None else None
+    return _configuration(secret, legacy)
 
 
-def update_conf_configmap(PAI_KUBE_CONFIG_DEFAULT_LOCATION, conf_data_dict):
+def _public_layout(text):
+    try:
+        layout = yaml.safe_load(text)
+    except yaml.YAMLError:
+        raise ValueError("Cannot parse layout.yaml for the public projection") from None
+    if not isinstance(layout, dict) or not isinstance(layout.get("machine-list"), list):
+        raise ValueError("layout.yaml requires machine-list")
 
-    kubernetes_handler.update_configmap(PAI_KUBE_CONFIG_DEFAULT_LOCATION, "pai-configuration", conf_data_dict)
+    def fields(record, names):
+        if not isinstance(record, dict):
+            raise ValueError("Expected a layout mapping")
+        selected = {name: record[name] for name in names if name in record}
+        if any(type(value) not in (str, int) for value in selected.values()):
+            raise ValueError("Expected scalar layout fields")
+        return selected
+
+    machines = [fields(machine, ("nodename", "hostip", "machine-type"))
+                for machine in layout["machine-list"]]
+    skus = {}
+    source = layout.get("machine-sku", {})
+    if not isinstance(source, dict):
+        raise ValueError("Expected a machine-sku mapping")
+    for name, sku in source.items():
+        if not isinstance(sku, dict):
+            raise ValueError("Expected a machine-sku entry")
+        if sku.get("computing-device"):
+            skus[name] = {"computing-device": fields(sku["computing-device"], ("type", "count"))}
+    return yaml.safe_dump({"machine-list": machines, "machine-sku": skus})
+
+
+def update_configuration(kubeconfig, changes):
+    api = kubernetes_handler.get_kubernetes_corev1api(kubeconfig)
+    secret = _read(api.read_namespaced_secret, "Secret")
+    configmap = _read(api.read_namespaced_config_map, "ConfigMap")
+    # Service and layout-only pushes must preserve files outside the push list.
+    files = _configuration(secret, configmap) or {}
+    files.update(changes)
+    if not files.get("services-configuration.yaml") or not files.get("layout.yaml"):
+        raise ValueError("Full configuration requires services-configuration.yaml and layout.yaml")
+    if any(name.endswith(".old") for name in files):
+        raise ValueError("Configuration backups must not be uploaded")
+    projection = _public_layout(files["layout.yaml"])
+    if sum(len(value.encode("utf-8")) for value in files.values()) > 1024 * 1024:
+        raise ValueError("Configuration exceeds the Kubernetes Secret limit of 1 MiB")
+    private = client.V1Secret(
+        metadata=client.V1ObjectMeta(name=CONFIG_NAME, resource_version=secret.metadata.resource_version if secret else None),
+        type="Opaque", data={key: base64.b64encode(value.encode("utf-8")).decode("ascii")
+                             for key, value in files.items()})
+    public = client.V1ConfigMap(
+        metadata=client.V1ObjectMeta(name=CONFIG_NAME, annotations={PROJECTION: "v1"},
+                                     resource_version=configmap.metadata.resource_version if configmap else None),
+        data={"layout.yaml": projection})
+    try:
+        if secret is None:
+            api.create_namespaced_secret("default", private)
+        else:
+            api.replace_namespaced_secret(CONFIG_NAME, "default", private)
+    except ApiException as error:
+        raise RuntimeError(f"Cannot save pai-configuration Secret (HTTP {error.status}); ConfigMap unchanged") from None
+    # Keep the legacy copy until the full Secret has been persisted.
+    try:
+        if configmap is None:
+            api.create_namespaced_config_map("default", public)
+        else:
+            api.replace_namespaced_config_map(CONFIG_NAME, "default", public)
+    except ApiException as error:
+        raise RuntimeError(f"Secret saved but ConfigMap projection failed (HTTP {error.status}); "
+                           "old plaintext may remain; fix access or conflicts and retry the push") from None

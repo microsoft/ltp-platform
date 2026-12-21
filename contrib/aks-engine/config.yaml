@@ -63,6 +63,8 @@ openpai_config:
   #docker_registry_username: exampleuser
   #docker_registry_password: examplepasswd
 
-  admin_account: openpai
-  admin_password: openpai1234
+  admin_account: null  # Required in your private configuration.
+  admin_password: null  # Required in your private configuration.
+  # Also required in your private configuration: jwt_secret,
+  # log_manager_password, log_manager_jwt_secret and postgresql_password.
 

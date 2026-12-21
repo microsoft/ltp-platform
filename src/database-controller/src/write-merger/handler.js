@@ -42,6 +42,36 @@ async function ping(req, res, next) {
   }
 }
 
+// Watcher and poller share the host network with Write Merger.
+const loopback = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+function requireLocalEvent(req, res, next) {
+  if (!loopback.has(req.socket.remoteAddress)) {
+    return next(createError(403, 'Watch events require a local connection.'));
+  }
+  return next();
+}
+
+function requireServiceWrite(req, res, next) {
+  if (!['PUT', 'PATCH', 'POST'].includes(req.method)) {
+    return next();
+  }
+  // REST server, watcher and poller use JSON without browser headers.
+  // This rejects browser writes, but does not authenticate service identity.
+  if (
+    req.get('Origin') !== undefined ||
+    req.get('Sec-Fetch-Site') !== undefined
+  ) {
+    return next(createError(403, 'Browser writes are not supported.'));
+  }
+  if (
+    !req.is('application/json') &&
+    !(req.method === 'PATCH' && req.is('application/merge-patch+json'))
+  ) {
+    return next(createError(415, 'Expected a JSON request body.'));
+  }
+  return next();
+}
+
 async function postWatchEvents(req, res, next) {
   try {
     let snapshot = new Snapshot(req.body);
@@ -296,6 +326,8 @@ async function putFrameworkRequest(req, res, next) {
 }
 
 module.exports = {
+  requireLocalEvent,
+  requireServiceWrite,
   ping: ping,
   putFrameworkRequest: putFrameworkRequest,
   patchFrameworkRequest: patchFrameworkRequest,

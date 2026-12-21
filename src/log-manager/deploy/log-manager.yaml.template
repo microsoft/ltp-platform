@@ -110,11 +110,11 @@ spec:
         {%- endif %}
         env:
         - name: ADMIN_NAME
-          value: {{ cluster_cfg["log-manager"]["admin_name"] }}
+          value: {{ cluster_cfg["log-manager"]["admin_name"] | replace('$', '$$') | tojson }}
         - name: ADMIN_PASSWORD
-          value: {{ cluster_cfg["log-manager"]["admin_password"] }}
+          value: {{ cluster_cfg["log-manager"]["admin_password"] | replace('$', '$$') | tojson }}
         - name: JWT_SECRET
-          value: {{ cluster_cfg["log-manager"]["jwt_secret"] }}
+          value: {{ cluster_cfg["log-manager"]["jwt_secret"] | replace('$', '$$') | tojson }}
         - name: TOKEN_EXPIRED_SECOND
           value: '{{ cluster_cfg["log-manager"]["token_expired_second"] }}'
         - name: NODE_NAME

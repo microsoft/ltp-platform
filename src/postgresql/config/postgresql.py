@@ -19,12 +19,14 @@
 
 import copy
 import logging
+from urllib.parse import quote
 
 
 class Postgresql(object):
     def __init__(self, cluster_conf, service_conf, default_service_conf):
         self.cluster_conf = cluster_conf
         self.service_conf = self.merge_service_configuration(service_conf, default_service_conf)
+        self.password = (service_conf or {}).get('passwd')
         self.logger = logging.getLogger(__name__)
 
     @staticmethod
@@ -37,6 +39,8 @@ class Postgresql(object):
         return srv_cfg
 
     def validation_pre(self):
+        if not isinstance(self.password, str) or not self.password.strip() or '\x00' in self.password:
+            return False, 'postgresql.passwd must be a non-blank string without NUL characters'
         machine_list = self.cluster_conf['machine-list']
         if len([host for host in machine_list if host.get('pai-master') == 'true']) < 1:
             return False, '"pai-master=true" machine is required to deploy the postgresql service'
@@ -48,7 +52,8 @@ class Postgresql(object):
         master_ip = [host['hostip'] for host in machine_list if host.get('pai-master') == 'true'][0]
         result['host'] = master_ip
         result['connection-str'] = 'postgresql://{}:{}@{}:{}/{}'.format(
-            result['user'], result['passwd'], result['host'], result['port'], result['db'])
+            quote(result['user'], safe=''), quote(result['passwd'], safe=''),
+            result['host'], result['port'], result['db'])
         return result
 
     def validation_post(self, conf):

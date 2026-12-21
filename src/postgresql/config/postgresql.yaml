@@ -18,7 +18,6 @@
 service_type: "common"
 
 user: root
-passwd: rootpass
 db: openpai
 port: 5432
 max-connection: 1000

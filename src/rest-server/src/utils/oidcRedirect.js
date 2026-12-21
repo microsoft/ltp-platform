@@ -72,7 +72,12 @@ const getFromRedirect = (value) => {
   }
   const portal = getPortalUrl();
   const target = parseUrl(value, portal.origin + '/');
-  if (target.origin !== portal.origin || target.username || target.password) {
+  if (
+    target.protocol !== portal.protocol ||
+    target.origin !== portal.origin ||
+    target.username ||
+    target.password
+  ) {
     throw createError(
       'Bad Request',
       'InvalidOidcRedirect',

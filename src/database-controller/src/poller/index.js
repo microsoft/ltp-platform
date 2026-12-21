@@ -40,12 +40,15 @@ const databaseModel = new DatabaseModel(
 );
 
 async function postMockedEvent(snapshot, eventType) {
-  await fetch(`${config.writeMergerUrl}/api/v1/watchEvents/${eventType}`, {
+  const res = await fetch(`${config.writeMergerUrl}/api/v1/watchEvents/${eventType}`, {
     method: 'POST',
     body: snapshot.getString(),
     headers: { 'Content-Type': 'application/json' },
     timeout: config.writeMergerConnectionTimeoutSecond * 1000,
   });
+  if (!res.ok) {
+    throw new Error(`Write merger rejected ${eventType} event (HTTP ${res.status}).`);
+  }
 }
 
 function deleteHandler(snapshot, pollingTs) {

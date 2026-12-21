@@ -46,6 +46,8 @@ spec:
           value: '{{ vcport }}'
         - name: CLUSTER_LOCAL_STORAGE_ROOT
           value: '{{ cluster_cfg["cluster-local-storage"]["job-path"] }}'
+        - name: CLUSTER_LOCAL_STORAGE_MAX_REQUEST_BYTES
+          value: '{{ cluster_cfg["cluster-local-storage"].get("max-request-bytes", 1048576) }}'
         - name: CLUSTER_LOCAL_STORAGE_SYNC_INTERVAL
           value: '{{ cluster_cfg["cluster-local-storage"]["sync-interval"] }}'
         - name: CLUSTER_ID

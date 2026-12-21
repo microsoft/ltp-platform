@@ -19,6 +19,9 @@ class ClusterLocalStorage(object):
         return None
 
     def validation_pre(self):
+        limit = self.service_conf.get("max-request-bytes", 1048576)
+        if type(limit) is not int or not 0 < limit <= 2**63 - 1:
+            return False, "cluster-local-storage.max-request-bytes must be a positive 64-bit integer"
         for k in ["port-base", "host-path", "job-path"]:
             if k not in self.service_conf:
                 return False, f"{k} is not found in cluster local storage service configuration"

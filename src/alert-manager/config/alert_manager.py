@@ -99,6 +99,13 @@ class AlertManager(object):
         return result
 
     def validation_post(self, conf):
+        monitor = conf["alert-manager"].get("node-failure-detection", {}).get("monitor", {})
+        for legacy, canonical in (("log-manager-password", "admin_password"),
+                                  ("log-manager-username", "admin_name")):
+            if legacy in monitor:
+                if monitor[legacy] != conf["log-manager"][canonical]:
+                    return False, f"alert-manager.node-failure-detection.monitor.{legacy} conflicts with log-manager.{canonical}"
+                del monitor[legacy]
         port = conf["alert-manager"].get("port")
         if type(port) != int:
             msg = "expect port in alert-manager to be int but get %s with type %s" % \

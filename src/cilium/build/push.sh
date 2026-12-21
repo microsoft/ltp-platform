@@ -1,5 +1,5 @@
 #!/bin/bash
-# Push the complete Cilium image group and offer to update its fixed manifest.
+# Publish the complete Cilium image group and offer to update its fixed manifest.
 # Python uses the existing PyYAML dependency to preserve YAML source formatting.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,7 +22,7 @@ import yaml
 BUILD = Path(sys.argv[1])
 ROOT = BUILD.parents[2]
 MANIFEST = ROOT / "contrib/aks/k8s-deploy/cilium.yaml"
-ROLES = {"agent": "cilium", "operator": "operator-generic", "envoy": "cilium-envoy"}
+ROLES = {"agent": "cilium", "operator": "operator-generic", "envoy": "cilium-envoy", "certgen": "certgen"}
 
 
 def digest(value):
@@ -93,15 +93,14 @@ def image_nodes(text):
         # Node IDs can be reused after an earlier document is released.
         visited.clear()
         walk(document)
+    if sum(role == "certgen" for role, _ in found) != 2:
+        raise ValueError("Manifest must contain both bootstrap and renewal certgen images")
     if {role for role, _ in found} != set(ROLES):
         raise ValueError("Manifest must contain Agent, Operator and Envoy image references")
     return found
 
 
-def context(args, selected_date=None):
-    text = MANIFEST.read_text()
-    nodes = image_nodes(text)
-    date = selected_date or args.date
+def group_date(nodes, date):
     if date is None:
         dates = set()
         for _, node in nodes:
@@ -115,6 +114,16 @@ def context(args, selected_date=None):
     if not re.fullmatch(r"[0-9]{8}", date):
         raise ValueError("Date must have YYYYMMDD format")
     datetime.datetime.strptime(date, "%Y%m%d")
+    return date
+
+
+def context(args, selected_date=None):
+    text = MANIFEST.read_text()
+    nodes = image_nodes(text)
+    override = selected_date or args.date
+    network_date = group_date([(r, n) for r, n in nodes if r != "certgen"], override)
+    dates = dict.fromkeys(ROLES, network_date)
+    dates["certgen"] = group_date([(r, n) for r, n in nodes if r == "certgen"], override)
     with open(Path(args.config) / "services-configuration.yaml") as source:
         registry_config = yaml.safe_load(source)["cluster"]["docker-registry"]
     registry = registry_config["domain"]
@@ -127,7 +136,7 @@ def context(args, selected_date=None):
     for role in ROLES:
         file = BUILD / f"cilium-{role}.common.dockerfile"
         source = file.read_text()
-        variable = "CILIUM_ENVOY_TAG" if role == "envoy" else "CILIUM_VERSION"
+        variable = {"envoy": "CILIUM_ENVOY_TAG", "certgen": "CERTGEN_VERSION"}.get(role, "CILIUM_VERSION")
         match = re.search(rf"^ARG {variable}=([^\s]+)$", source, re.MULTILINE)
         if not match:
             raise ValueError(f"Missing {variable} in {file.name}")
@@ -139,10 +148,10 @@ def context(args, selected_date=None):
         raise ValueError("Agent and Operator CILIUM_VERSION must match: "
                          f"agent={versions['agent']}, operator={versions['operator']}")
     versions = {role: re.sub(r"-[a-f0-9]{40}$", "", version) for role, version in versions.items()}
-    targets = {role: f"{registry}/{namespace}/{name}:{versions[role]}-{date}"
+    targets = {role: f"{registry}/{namespace}/{name}:{versions[role]}-{dates[role]}"
                for role, name in ROLES.items()}
     guards["targets"] = digest(json.dumps(targets, sort_keys=True))
-    return text, nodes, date, registry, targets, guards
+    return text, nodes, dates, registry, targets, guards
 
 
 def identity(images):
@@ -150,12 +159,13 @@ def identity(images):
 
 
 def make_plan(args):
-    text, nodes, date, registry, targets, guards = context(args)
+    text, nodes, dates, registry, targets, guards = context(args)
     images = [{"role": role, "local_name": f"cilium-{role}:latest",
                "image_id": inspect(f"cilium-{role}:latest"), "destination": targets[role]}
-              for role in ROLES]
+              for role in targets]
     return {"schema_version": 1, "operation_id": str(uuid.uuid4()),
-            "date": date, "date_source": "argument" if args.date else "manifest",
+            "date": dates["agent"], "dates": dates,
+            "date_source": "argument" if args.date else "manifest",
             "registry": registry, "images": images, "input_guards": guards,
             "publication_identity": identity(images),
             "manifest_matches_targets": all(node.value == targets[role] for role, node in nodes)}
@@ -172,11 +182,14 @@ def publish(args, plan):
     uuid.UUID(plan["operation_id"])
     if args.date and args.date != plan["date"]:
         raise ValueError("Date conflicts with saved plan")
-    text, nodes, date, registry, targets, guards = context(args, plan["date"])
+    date = plan["date"] if plan["date_source"] == "argument" else None
+    text, nodes, dates, registry, targets, guards = context(args, date)
+    if plan.get("dates") != dates or plan["date"] != dates["agent"]:
+        raise ValueError("Publication dates changed since planning; create a new plan")
     if guards != plan["input_guards"] or registry != plan["registry"]:
         raise ValueError("Publication inputs changed since planning; create a new plan")
     images = plan["images"]
-    if len(images) != 3 or [item["role"] for item in images] != list(ROLES):
+    if [item["role"] for item in images] != list(targets):
         raise ValueError("Invalid publication role inventory")
     for item in images:
         if not isinstance(item.get("image_id"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", item["image_id"]):
@@ -189,7 +202,7 @@ def publish(args, plan):
         raise ValueError("Publication identity mismatch")
     if args.result_file and Path(args.result_file).exists():
         raise ValueError("Result path must be fresh; refusing stale success")
-    print(f"Cilium date: {date} ({plan['date_source']}); republishing may replace tags",
+    print(f"Cilium dates: {dates} ({plan['date_source']}); republishing may replace tags",
           file=sys.stderr)
     for item in images:
         print(f"{item['image_id']} -> {item['destination']}", file=sys.stderr)
@@ -259,9 +272,9 @@ def publish(args, plan):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Publish all Cilium images and offer to update the fixed manifest.")
+    parser = argparse.ArgumentParser(description="Publish all four Cilium images and offer to update the manifest.")
     parser.add_argument("-c", "--config", required=True)
-    parser.add_argument("-d", "--date", help="YYYYMMDD; defaults to the manifest date")
+    parser.add_argument("-d", "--date", help="YYYYMMDD for all four images; defaults to manifest dates")
     parser.add_argument("-n", "--namespace", default="cilium", help='Namespace, or "@config"')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--plan-json", action="store_true", help="Read-only machine plan")

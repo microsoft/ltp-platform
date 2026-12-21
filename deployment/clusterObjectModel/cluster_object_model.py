@@ -23,7 +23,6 @@ import logging
 import logging.config
 
 
-from . import forward_compatibility
 from ..paiLibrary.common import file_handler
 from ..paiLibrary.common import directory_handler
 from ..paiLibrary.common import linux_shell
@@ -124,9 +123,10 @@ class cluster_object_model:
 
     def service_config(self):
         self.layout = file_handler.load_yaml_config("{0}/layout.yaml".format(self.configuration_path))
-        overwrite_service_configuration = file_handler.load_yaml_config("{0}/services-configuration.yaml".format(self.configuration_path))
-        self.overwrite_service_configuration, updated = forward_compatibility.service_configuration_convert(overwrite_service_configuration)
-        cluster_type = "k8s"
+        self.overwrite_service_configuration = file_handler.load_yaml_config(
+            "{0}/services-configuration.yaml".format(self.configuration_path))
+        common = self.overwrite_service_configuration.setdefault("cluster", {}).setdefault("common", {})
+        cluster_type = common.setdefault("cluster-type", "k8s")
         
         parser_dict = dict()
         parser_dict["layout"] = pai_com_layout.Layout(self.layout)

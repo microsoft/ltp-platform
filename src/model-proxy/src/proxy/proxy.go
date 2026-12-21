@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -120,7 +121,7 @@ func (ph *ProxyHandler) listAllModels(r *http.Request) ([]byte, error) {
 
 // ReverseProxyHandler act as a reverse proxy, it will redirect the request to the destination website and return the response
 func (ph *ProxyHandler) ReverseProxyHandler(w http.ResponseWriter, r *http.Request) (string, []string, bool) {
-	log.Printf("[*] receive a request: %s %s\n", r.Method, r.URL.String())
+	log.Printf("[*] receive a request: %s %s\n", r.Method, r.URL.Path)
 	// handle /healthz
 	if r.URL.Path == "/healthz" {
 		log.Printf("[*] receive a healthz request from %s\n", r.RemoteAddr)
@@ -131,11 +132,15 @@ func (ph *ProxyHandler) ReverseProxyHandler(w http.ResponseWriter, r *http.Reque
 		return "", nil, false
 	}
 
+	if strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")) == "" {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return "", nil, false
+	}
 	// handle /v1/models
 	if r.URL.Path == "/v1/models" {
 		output, err := ph.listAllModels(r)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, "Model discovery failed", http.StatusBadGateway)
 			return "", nil, false
 		}
 
@@ -150,7 +155,22 @@ func (ph *ProxyHandler) ReverseProxyHandler(w http.ResponseWriter, r *http.Reque
 	log.Printf("[*] receive a request from %s\n", r.RemoteAddr)
 
 	// filter the request body and check whether the request should be traced
-	rawReqBody, newReqBody, data, shouldTraced := ph.requestBodyFilter(r)
+	if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/completions") {
+		http.NotFound(w, r)
+		return "", nil, false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limits.requestBytes)
+	reqBody, err := io.ReadAll(r.Body)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "Request too large", http.StatusRequestEntityTooLarge)
+		} else {
+			http.Error(w, "Invalid request body", http.StatusBadRequest)
+		}
+		return "", nil, false
+	}
+	rawReqBody, newReqBody, data, shouldTraced := ph.requestBodyFilter(reqBody)
 
 	// check the key of the request
 	ok, modelServices := ph.authenticator.AuthenticateReq(r, data)
@@ -164,9 +184,7 @@ func (ph *ProxyHandler) ReverseProxyHandler(w http.ResponseWriter, r *http.Reque
 	// get the url poller to generate and poll the destination url
 	urlPoller := NewUrlPollerWithKey(r.URL.String(), modelServices)
 	if urlPoller == nil {
-		log.Printf("[-] Error: cannot get the url poller: \n\trawReqBody: %s\n\tURL: %s\n", rawReqBody, r.URL.String())
-		proxy := &httputil.ReverseProxy{Director: func(req *http.Request) {}}
-		proxy.ServeHTTP(w, r)
+		http.Error(w, "No model destination", http.StatusBadGateway)
 		return rawReqBody, nil, false
 	}
 
@@ -174,10 +192,9 @@ func (ph *ProxyHandler) ReverseProxyHandler(w http.ResponseWriter, r *http.Reque
 	director := func(req *http.Request) {
 		// get the new destination url and the related key
 		newUrl, curkey := urlPoller.GetUrlAndKey()
-		log.Printf("[*] redirect to %s\n", newUrl.String())
-
 		if newUrl == nil {
-			log.Println("[-] Error: cannot get the destinaton url")
+			// Never send a failed rewrite to the incoming request's authority.
+			req.URL = &url.URL{}
 			return
 		}
 		req.Header.Set("Content-Length", strconv.Itoa(len(newReqBody)))
@@ -197,6 +214,7 @@ func (ph *ProxyHandler) ReverseProxyHandler(w http.ResponseWriter, r *http.Reque
 	// create the reverse proxy
 	proxy := &httputil.ReverseProxy{Director: director}
 	retries := 0
+	errRetry := errors.New("retry")
 	modifyResponse := func(resp *http.Response) error {
 		// Handle error response here
 		// If the response is an error response, we will retry the request to another destination url
@@ -207,14 +225,18 @@ func (ph *ProxyHandler) ReverseProxyHandler(w http.ResponseWriter, r *http.Reque
 			// clear the response body and status code in the responseWriter
 			responseWriter.body = make([]string, 0, 1)
 			proxy.ServeHTTP(responseWriter, r)
-			return errors.New("retry")
+			return errRetry
 		} else {
 			return nil
 		}
 
 	}
 	proxy.ModifyResponse = modifyResponse
-	proxy.ErrorHandler = func(http.ResponseWriter, *http.Request, error) {}
+	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+		if !errors.Is(err, errRetry) {
+			http.Error(w, "Model request failed", http.StatusBadGateway)
+		}
+	}
 	proxy.ServeHTTP(responseWriter, r)
 
 	log.Printf("[*] receive the destination website response\n")
@@ -223,14 +245,7 @@ func (ph *ProxyHandler) ReverseProxyHandler(w http.ResponseWriter, r *http.Reque
 }
 
 // requestBodyFilter filter the request body, return the original request body, the filtered request body and whether the request should be traced (only trace chat request)
-func (ph *ProxyHandler) requestBodyFilter(r *http.Request) (string, string, map[string]interface{}, bool) {
-	reqBody, _ := io.ReadAll(r.Body)
-	// check whether the request is a completion request
-	if !strings.Contains(r.URL.Path, "completions") {
-		log.Printf("[-] Request from %s is not a completion request\n", r.URL.Path)
-		return string(reqBody), string(reqBody), nil, false
-	}
-
+func (ph *ProxyHandler) requestBodyFilter(reqBody []byte) (string, string, map[string]interface{}, bool) {
 	var data map[string]interface{}
 
 	// parse request body
@@ -256,7 +271,6 @@ func (ph *ProxyHandler) ProxyHandlerWithLogger(logger trace.TraceLogger) http.Ha
 		log.Println("-----------------------------------------------")
 		req, resp, shouldTraced := ph.ReverseProxyHandler(w, r)
 		if shouldTraced {
-			log.Printf("[*] Debug: response: %s\n", resp)
 			logger.Record(req, resp)
 		}
 	}

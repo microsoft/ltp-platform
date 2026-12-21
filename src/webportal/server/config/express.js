@@ -33,8 +33,11 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(cookieParser());
 
-// setup the logger for requests
-app.use(morgan('dev', { stream: logger.stream }));
+// The OIDC completion URL carries a token in its query string.
+morgan.token('portal-path', (req) => req.path);
+app.use(morgan(':method :portal-path :status :response-time ms - :res[content-length]', {
+  stream: logger.stream,
+}));
 
 // setup favicon
 app.use(favicon(path.join(appRoot.path, 'dist', 'favicon.ico')));

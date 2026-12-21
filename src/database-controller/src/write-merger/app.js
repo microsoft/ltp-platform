@@ -1,7 +1,6 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-const cors = require('cors');
 const morgan = require('morgan');
 const express = require('express');
 const compress = require('compression');
@@ -14,16 +13,20 @@ const { Sequelize } = require('sequelize');
 
 const app = express();
 
-app.use(cors());
 app.use(compress());
-app.use(bodyParser.urlencoded({ extended: true }));
-app.use(bodyParser.json({ limit: config.bodyLimit, type: 'application/*' }));
-app.use(bodyParser.text({ type: 'text/*' }));
 app.use(morgan('dev', { stream: logger.stream }));
 
 const router = new express.Router();
 
 router.route('/ping').get(handler.ping);
+router.use('/watchEvents', handler.requireLocalEvent);
+router.use(handler.requireServiceWrite);
+router.use(
+  bodyParser.json({
+    limit: config.bodyLimit,
+    type: ['application/json', 'application/merge-patch+json'],
+  }),
+);
 router
   .route('/frameworkRequest/:frameworkName')
   .put(handler.putFrameworkRequest);

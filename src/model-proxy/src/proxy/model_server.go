@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -25,7 +27,10 @@ var FORCED_PARAMETERS = []string{
 	"API_KEY",
 }
 
-var httpClient = &http.Client{Timeout: 120 * time.Second}
+var httpClient = &http.Client{
+	Timeout:       120 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
 func GETRequest(url string, token string) ([]byte, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -42,10 +47,12 @@ func GETRequest(url string, token string) ([]byte, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("non-2xx response from %s: %d - %s", url, resp.StatusCode, string(body))
+		return nil, fmt.Errorf("upstream response status: %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limits.discoveryBytes+1))
+	if int64(len(body)) > limits.discoveryBytes {
+		return nil, fmt.Errorf("discovery response exceeds MAX_DISCOVERY_RESPONSE_BYTES (%d)", limits.discoveryBytes)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body of %s: %w", url, err)
 	}
@@ -74,6 +81,9 @@ func ListInferenceJobs(restServerUrl string, restServerToken string) ([]string, 
 
 	result := make([]string, 0, len(jobs))
 	for _, j := range jobs {
+		if j.Username == "" || j.Name == "" || strings.ContainsAny(j.Username+j.Name, "/\\~") {
+			continue
+		}
 		jobId := fmt.Sprintf("%s~%s", j.Username, j.Name)
 		result = append(result, jobId)
 	}
@@ -117,6 +127,7 @@ func GetJobServerUrl(url string, restServerToken string, jobId string) (string, 
 	var details struct {
 		TaskRoles map[string]struct {
 			TaskStatuses []struct {
+				TaskState      string            `json:"taskState"`
 				ContainerIp    string            `json:"containerIp"`
 				ContainerPorts map[string]string `json:"containerPorts"`
 			} `json:"taskStatuses"`
@@ -130,12 +141,15 @@ func GetJobServerUrl(url string, restServerToken string, jobId string) (string, 
 		return "", fmt.Errorf("no taskRoles found for job %s", jobId)
 	}
 
-	// Pick first role, first taskStatus
+	// A running job can still contain a stopped task with a previous host port.
 	for _, role := range details.TaskRoles {
 		if len(role.TaskStatuses) == 0 {
 			continue
 		}
 		ts := role.TaskStatuses[0]
+		if ts.TaskState != "RUNNING" {
+			continue
+		}
 		if ts.ContainerIp == "" {
 			return "", fmt.Errorf("no containerIp found for job %s", jobId)
 		}
@@ -144,12 +158,16 @@ func GetJobServerUrl(url string, restServerToken string, jobId string) (string, 
 		if !ok || port == "" {
 			return "", fmt.Errorf("no http port found for job %s", jobId)
 		}
-		// return the internal url
-		jobServerUrl := fmt.Sprintf("http://%s:%s", ts.ContainerIp, port)
+		ip := net.ParseIP(ts.ContainerIp)
+		portNumber, err := strconv.ParseUint(port, 10, 16)
+		if ip == nil || !ip.IsGlobalUnicast() || err != nil || portNumber == 0 {
+			return "", fmt.Errorf("invalid job endpoint")
+		}
+		jobServerUrl := "http://" + net.JoinHostPort(ip.String(), port)
 		return jobServerUrl, nil
 	}
 
-	return "", fmt.Errorf("no taskStatuses found for job %s", jobId)
+	return "", fmt.Errorf("no running first task found for job %s", jobId)
 }
 
 // return model names list
@@ -238,12 +256,8 @@ func ListJobModelsMapping(req *http.Request) (map[string][]*types.BaseSpec, erro
 		modelName    string
 		modelService *types.BaseSpec
 	}
-	concurrency, err := strconv.Atoi(os.Getenv("FETCH_JOB_CONCURRENCY"))
-	if err != nil {
-		log.Printf("[-] Error: invalid FETCH_JOB_CONCURRENCY value: %s\n", err)
-		concurrency = 10 // default value
-	}
-	allModelEndpoints := make(chan ModelEndpoint, concurrency) // Buffer for potential models
+	concurrency := min(int(limits.concurrency), len(jobIDs))
+	allModelEndpoints := make(chan ModelEndpoint)
 
 	// Use a wait group to run jobs in parallel
 	var wg sync.WaitGroup
@@ -251,60 +265,60 @@ func ListJobModelsMapping(req *http.Request) (map[string][]*types.BaseSpec, erro
 	// Limit concurrent goroutines to avoid overwhelming the server
 	semaphore := make(chan struct{}, concurrency) // Allow up to `concurrency` concurrent goroutines
 
-	for _, jobId := range jobIDs {
-		if jobId == "" {
-			continue
+	// Drain results concurrently while the producer waits for worker capacity.
+	go func() {
+	produce:
+		for _, jobId := range jobIDs {
+			select {
+			case semaphore <- struct{}{}:
+			case <-req.Context().Done():
+				break produce
+			}
+			wg.Add(1)
+			go func(jobId string) {
+				defer wg.Done()
+				defer func() { <-semaphore }()
+
+				jobStatusQueryUrl := fmt.Sprintf("%s/api/v2/jobs/%s", restServerUrl, url.PathEscape(jobId))
+				jobServerUrl, err := GetJobServerUrl(jobStatusQueryUrl, restServerToken, jobId)
+				if err != nil {
+					// skip this job but continue with others
+					log.Printf("[-] Error: failed to get job server URL for job %s: %s\n", jobId, err)
+					return
+				}
+				jobConfigQueryUrl := jobStatusQueryUrl + "/config"
+				_, _, apiKey, err := GetJobParameters(jobConfigQueryUrl, restServerToken)
+				if err != nil {
+					// skip this job but continue with others
+					log.Printf("[-] Error: failed to get job parameters for job %s: %s\n", jobId, err)
+					return
+				}
+				// list models from the job server
+				models, err := listModels(jobServerUrl, apiKey)
+				if err != nil {
+					// skip if cannot list models
+					log.Printf("[-] Error: failed to list models for job %s: %s\n", jobId, err)
+					return
+				}
+
+				userName := strings.Split(jobId, "~")[0]
+				jobName := strings.Split(jobId, "~")[1]
+				// Send results to channel
+				for _, model := range models {
+					allModelEndpoints <- ModelEndpoint{
+						modelName: model,
+						modelService: &types.BaseSpec{
+							URL:      jobServerUrl,
+							Key:      apiKey,
+							JobName:  jobName,
+							UserName: userName,
+						},
+					}
+				}
+			}(jobId)
 		}
 
-		wg.Add(1)
-		go func(jobId string) {
-			defer wg.Done()
-
-			// Acquire semaphore
-			semaphore <- struct{}{}
-			defer func() { <-semaphore }()
-
-			jobStatusQueryUrl := fmt.Sprintf("%s/api/v2/jobs/%s", restServerUrl, jobId)
-			jobServerUrl, err := GetJobServerUrl(jobStatusQueryUrl, restServerToken, jobId)
-			if err != nil {
-				// skip this job but continue with others
-				log.Printf("[-] Error: failed to get job server URL for job %s: %s\n", jobId, err)
-				return
-			}
-			jobConfigQueryUrl := fmt.Sprintf("%s/api/v2/jobs/%s/config", restServerUrl, jobId)
-			_, _, apiKey, err := GetJobParameters(jobConfigQueryUrl, restServerToken)
-			if err != nil {
-				// skip this job but continue with others
-				log.Printf("[-] Error: failed to get job parameters for job %s: %s\n", jobId, err)
-				return
-			}
-			// list models from the job server
-			models, err := listModels(jobServerUrl, apiKey)
-			if err != nil {
-				// skip if cannot list models
-				log.Printf("[-] Error: failed to list models for job %s: %s\n", jobId, err)
-				return
-			}
-
-			userName := strings.Split(jobId, "~")[0]
-			jobName := strings.Split(jobId, "~")[1]
-			// Send results to channel
-			for _, model := range models {
-				allModelEndpoints <- ModelEndpoint{
-					modelName: model,
-					modelService: &types.BaseSpec{
-						URL:      jobServerUrl,
-						Key:      apiKey,
-						JobName:  jobName,
-						UserName: userName,
-					},
-				}
-			}
-		}(jobId)
-	}
-
-	// Close the results channel when all goroutines are done
-	go func() {
+		// Close the results channel when all goroutines are done
 		wg.Wait()
 		close(allModelEndpoints)
 	}()
@@ -324,5 +338,5 @@ func ListJobModelsMapping(req *http.Request) (map[string][]*types.BaseSpec, erro
 		modelJobMapping[jobModelName] = append(modelJobMapping[jobModelName], result.modelService)
 	}
 
-	return modelJobMapping, nil
+	return modelJobMapping, req.Context().Err()
 }

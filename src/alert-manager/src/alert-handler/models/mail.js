@@ -4,6 +4,7 @@
 const axios = require('axios');
 const logger = require('@alert-handler/common/logger');
 const path = require('path');
+const { escapeXML } = require('ejs');
 
 let _email = null;
 
@@ -41,7 +42,31 @@ function getEmailClient() {
 const troubleshootingURL =
   'https://openpai.readthedocs.io/en/latest/manual/cluster-admin/troubleshooting.html';
 
+// ConfigMap templates are single directory names, including custom templates.
+const isTemplateName = (name) =>
+  typeof name === 'string' && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(name);
+
+// Rebuild only the literal formatting tokens and inline PNGs produced by the report.
+function renderReport(description) {
+  if (typeof description !== 'string') return '';
+  const token = /<\/?(?:h[1-6]|p|strong|em|ul|ol|li|blockquote|pre|code|table|thead|tbody|tr|th|td)>|<(?:br|hr) ?\/?>|<img alt="([^"<>]*)" src="data:image\/png;base64,([A-Za-z0-9+/]+=*)" ?\/?>|&(?:amp|lt|gt|quot|#39);/g;
+  const parts = [];
+  let offset = 0;
+  for (const match of description.matchAll(token)) {
+    parts.push(escapeXML(description.slice(offset, match.index)));
+    parts.push(match[2]
+      ? `<img alt="${escapeXML(match[1])}" src="data:image/png;base64,${match[2]}" />`
+      : match[0]);
+    offset = match.index + match[0].length;
+  }
+  parts.push(escapeXML(description.slice(offset)));
+  return parts.join('');
+}
+
 const sendEmail = async (template, receiver, alerts, req) => {
+  if (!isTemplateName(template)) {
+    throw new Error('Invalid mail template name');
+  }
   try {
     await getEmailClient().send({
       template: path.join('/etc/alerthandler/templates/', template),
@@ -49,6 +74,7 @@ const sendEmail = async (template, receiver, alerts, req) => {
         to: receiver,
       },
       locals: {
+        renderReport,
         cluster_id: process.env.CLUSTER_ID,
         alerts: alerts,
         groupLabels: req.body.groupLabels,
@@ -112,6 +138,7 @@ const getUserEmail = async (username, token) => {
 
 // module exports
 module.exports = {
+  isTemplateName,
   sendEmail,
   getUserEmail,
   sendEmailToUsers,

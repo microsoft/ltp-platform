@@ -6,6 +6,16 @@ service_type: "k8s"
 
 port-base: 17000
 host-path: /mntext/clstore
+# Positive byte limit for POST/DELETE JSON only (1 MiB); not Blob contents.
+# CLUSTER_LOCAL_STORAGE_MAX_REQUEST_BYTES defaults to this when absent.
+# Invalid settings fail startup; requests above the limit return HTTP 413.
+max-request-bytes: 1048576
+# Use a dedicated mount, never /. Only descendants are accepted.
+# POST takes an HTTPS blob_dir and a separate blob_token.
+# AzCopy resolves DNS on the worker; restrict worker egress to approved
+# storage endpoints. URL syntax checks do not enforce account membership.
+# Portal writes use same-origin application/json via Pylon. Browser checks
+# do not authenticate users; restrict access to the host ports to trusted callers.
 job-path: /clstore
 sync-interval: 600
 clusters: []

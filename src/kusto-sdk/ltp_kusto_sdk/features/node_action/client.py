@@ -157,15 +157,16 @@ class NodeActionClient(KustoBaseClient):
                          end_time: str) -> List[NodeAction]:
         """Get action history for a node in a time range"""
         try:
-            escaped_endpoint = str(self.endpoint).replace("'", "''")
             query = f"""
+            declare query_parameters(p_endpoint:string, p_node:string, p_start:string, p_end:string);
             {self.table_name}
-            | where Endpoint == '{escaped_endpoint}'
-            | where HostName == '{node}'
-            | where Timestamp between (datetime({start_time}) .. datetime({end_time}))
+            | where Endpoint == p_endpoint
+            | where HostName == p_node
+            | where Timestamp between (todatetime(p_start) .. todatetime(p_end))
             | order by Timestamp desc
             """
-            results = self.execute_query(query)
+            results = self.execute_query(query, p_endpoint=str(self.endpoint), p_node=node,
+                                         p_start=str(start_time), p_end=str(end_time))
             return [NodeAction.from_record(record) for record in results]
         except Exception as e:
             raise RuntimeError(f"Failed to get node actions: {str(e)}")

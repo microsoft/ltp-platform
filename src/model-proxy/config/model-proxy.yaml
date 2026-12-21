@@ -6,3 +6,7 @@ service_type: "common"
 port: 9999
 retry: 5
 concurrency: 10
+# Positive integers; discovery concurrency is per lookup, not a global pool.
+max-concurrency: 256
+max-request-bytes: 134217728
+max-discovery-response-bytes: 67108864

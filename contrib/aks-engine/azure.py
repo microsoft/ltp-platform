@@ -344,6 +344,12 @@ def main():
 
     logger.info("Loading aks engine configuration")
     aks_engine_cfg = load_yaml_config(config_path)
+    openpai = aks_engine_cfg.get("openpai_config")
+    for field in ("admin_account", "admin_password", "jwt_secret", "log_manager_password",
+                  "log_manager_jwt_secret", "postgresql_password"):
+        value = openpai.get(field) if isinstance(openpai, dict) else None
+        if not isinstance(value, str) or not value.strip() or "\x00" in value:
+            parser.error("openpai_config.{} must be a non-blank string without NUL characters".format(field))
 
     python_script_path = os.path.dirname(os.path.realpath(__file__))
     current_working_dir = os.getcwd()

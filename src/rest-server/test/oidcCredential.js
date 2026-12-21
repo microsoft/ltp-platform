@@ -113,12 +113,26 @@ describe('OIDC client credentials', () => {
         },
       },
     });
-    const exchange = async (state = { redirect: completion }) => {
+    const exchange = async (state) => {
+      const cookies = {};
+      let issued;
+      await controller.requestAuthCode(
+        { query: {} },
+        {
+          cookie: (name, value) => { cookies[name] = value; },
+          redirect: (url) => { issued = querystring.parse(url.split('?')[1]).state; },
+        },
+        (error) => assert.fail(error),
+      );
       const req = {
-        body: { code: 'test-code', state: JSON.stringify(state) },
+        cookies,
+        body: {
+          code: 'test-code',
+          state: state ? JSON.stringify({ ...JSON.parse(issued), ...state }) : issued,
+        },
       };
       let failure;
-      await controller.requestTokenWithCode(req, {}, (error) => {
+      await controller.requestTokenWithCode(req, { clearCookie() {} }, (error) => {
         failure = error;
       });
       return { req, failure };
@@ -141,7 +155,7 @@ describe('OIDC client credentials', () => {
       let authorization;
       await test.controller.requestAuthCode(
         { query: {} },
-        { redirect: (url) => (authorization = new URL(url)) },
+        { cookie() {}, redirect: (url) => (authorization = new URL(url)) },
         (error) => assert.fail(error),
       );
       const scope =

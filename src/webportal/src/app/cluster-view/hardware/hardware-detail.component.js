@@ -24,21 +24,17 @@ require('@fortawesome/fontawesome-free/css/all.min.css');
 
 const hardwareDetailComponent = require('./hardware-detail.component.ejs');
 const breadcrumbComponent = require('../../job/breadcrumb/breadcrumb.component.ejs');
-const webportalConfig = require('../../config/webportal.config.js');
 const querystring = require('querystring');
 
 $(document).ready(() => {
-  let instance = '';
-  const query = querystring.parse(window.location.search.replace(/^\?+/, ''));
-  if (query.instance) {
-    instance = query.instance;
-  } else {
+  const { instance } = querystring.parse(window.location.search.replace(/^\?+/, ''));
+  if (typeof instance !== 'string' || !instance) {
     return;
   }
   const hardwareDetailHtml = hardwareDetailComponent({
     breadcrumb: breadcrumbComponent,
-    grafanaUri: webportalConfig.grafanaUri,
-    instance: instance,
+    hostname: $('<span>').text(instance.split(':')[0]).html(),
+    nodeQuery: encodeURIComponent(instance),
   });
   $('#content-wrapper').html(hardwareDetailHtml);
 });

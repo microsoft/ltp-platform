@@ -45,27 +45,41 @@ class AuthenticationManager:
                 return False, ["temp"]
             # For any other username in local mode, return empty list
             return False, []
-        else:
-            # This function should implement the logic to verify the user's token against the REST server (self.restserver_url).
-            try:
-                headers = {
-                    'Authorization': f'Bearer {token}'
-                }
-                username_sanitized = self.sanitize_username(username)
-                response = requests.get(f'{self.restserver_url}/api/v2/users/{username_sanitized}', headers=headers, timeout=5)
-                
-                if response.status_code == 200:
-                    user_data = response.json()
-                    # Extract groups from the response - adjust based on actual API response structure
-                    is_admin = user_data.get('admin', False)
-                    virtual_cluster = user_data.get('virtualCluster', [])
-                    return is_admin, virtual_cluster
-                else:
-                    logger.error(f"Authentication failed for user {username}: {response.status_code}")
-                    return False, []
-            except Exception as e:
-                logger.error(f"Error during authentication for user {username}: {e}")
+        if not isinstance(username, str) or not username or username in (".", ".."):
+            return False, []
+        if not isinstance(token, str) or not token.strip():
+            return False, []
+        try:
+            base = self.restserver_url.rstrip('/') + '/api/v2'
+            headers = {'Authorization': f'Bearer {token}'}
+            # The user lookup accepts any authenticated caller. Bind the identity
+            # to the REST server's signature and revocation check first.
+            checked = requests.get(f'{base}/tokens/check', headers=headers,
+                                   timeout=5, allow_redirects=False)
+            if checked.status_code != 200 or checked.json().get('username') != username:
                 return False, []
+            response = requests.get(f'{base}/users/{self.sanitize_username(username)}',
+                                    headers=headers, timeout=5, allow_redirects=False)
+            if response.status_code != 200:
+                return False, []
+            user = response.json()
+            groups = user.get('virtualCluster', [])
+            if user.get('username') != username or not isinstance(groups, list):
+                return False, []
+            return user.get('admin') is True, groups
+        except (requests.RequestException, ValueError, AttributeError):
+            logger.error("REST authentication failed")
+            return False, []
+
+    def authorize_question(self, username: str, token: str) -> bool:
+        """Check the submitted credential on every non-local question."""
+        if AGENT_MODE_LOCAL and self.is_authenticated(username):
+            return True
+        if AGENT_MODE_LOCAL:
+            self.set_authenticate_state(username, token)
+            return self.is_authenticated(username)
+        admin, groups = self.authenticate(username, token)
+        return admin or self.get_membership(groups)
 
     def set_authenticate_state(self, username: str, token: str) -> None:
         """Set the authentication state for a user, storing admin and virtualCluster info."""

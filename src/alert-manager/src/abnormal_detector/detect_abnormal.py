@@ -70,7 +70,7 @@ def get_diagnose_info() -> DiagnoseInfo:
             "message": f"I want to detect abnormal behavior of the jobs and users running on Lucia Training platform and take corresponding actions. action is detect-abnormal-behavior, end_time is {trigger_time} and time_offset is {time_offset}"
         }
     }
-    resp = requests.post(lucia_url, json=body, headers=headers, verify=False, timeout=1200)
+    resp = requests.post(lucia_url, json=body, headers=headers, timeout=1200)
     resp.raise_for_status()
     data = resp.json()
     uuid_key = next(iter(data))

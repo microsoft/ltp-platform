@@ -21,8 +21,28 @@ const jobController = require('@alert-handler/controllers/job');
 const nodeController = require('@alert-handler/controllers/node');
 const userController = require('@alert-handler/controllers/user');
 const logController = require('@alert-handler/controllers/log');
+const { isTemplateName } = require('@alert-handler/models/mail');
 
 const router = express.Router();
+
+// Alertmanager delivers JSON to localhost in the same pod, never via a browser.
+const localPeers = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+router.use('/alert-handler', (req, res, next) => {
+  if (
+    !localPeers.has(req.socket.remoteAddress) ||
+    req.get('Origin') !== undefined ||
+    req.get('Sec-Fetch-Site') !== undefined
+  ) {
+    return res.sendStatus(403);
+  }
+  if (!req.is('application/json')) {
+    return res.sendStatus(415);
+  }
+  if (req.query.template !== undefined && !isTemplateName(req.query.template)) {
+    return res.sendStatus(400);
+  }
+  return next();
+});
 
 // email
 router

@@ -40,6 +40,8 @@ spec:
         image: {{ cluster_cfg['cluster']['docker-registry']['prefix'] }}fluentd:{{ cluster_cfg['cluster']['docker-registry']['tag'] }}
         imagePullPolicy: Always
         env:
+        - name: POSTGRES_PASSWORD
+          value: {{ cluster_cfg['postgresql']['passwd'] | replace('$', '$$') | tojson }}
         - name: FLUENTD_ARGS
           value: --no-supervisor -q
         - name: FLUENT_UID

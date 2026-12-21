@@ -3,8 +3,10 @@
 
 import copy
 import importlib.util
+import secrets
 from pathlib import Path
 import unittest
+from urllib.parse import unquote, urlsplit
 
 import jinja2
 import yaml
@@ -15,6 +17,10 @@ SPEC = importlib.util.spec_from_file_location(
     "authentication_config", ROOT / "src" / "authentication" / "config" / "authentication.py")
 AUTHENTICATION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(AUTHENTICATION)
+REST_SPEC = importlib.util.spec_from_file_location(
+    "rest_server", ROOT / "src" / "rest-server" / "config" / "rest_server.py")
+REST = importlib.util.module_from_spec(REST_SPEC)
+REST_SPEC.loader.exec_module(REST)
 
 TENANT_ID = "11111111-1111-4111-8111-111111111111"
 APP_CLIENT_ID = "22222222-2222-4222-8222-222222222222"
@@ -24,6 +30,14 @@ MI_CLIENT_ID = "33333333-3333-4333-8333-333333333333"
 def default_config(service):
     filename = ROOT / "src" / service / "config" / (service + ".yaml")
     return yaml.safe_load(filename.read_text(encoding="utf-8"))
+
+
+def service_parser(service, layout, settings):
+    name = service.replace("-", "_")
+    spec = importlib.util.spec_from_file_location(name, ROOT / "src" / service / "config" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return getattr(module, service.title().replace("-", ""))(layout, settings, default_config(service))
 
 
 class TestManagedIdentityAuthentication(unittest.TestCase):
@@ -69,7 +83,97 @@ class TestManagedIdentityAuthentication(unittest.TestCase):
             "postgresql": {"connection-str": "postgres://database.example/pai"},
             "database-controller": {"write-merger-url": "http://database.example"},
         }
+        self.cluster["rest-server"]["jwt-secret"] = secrets.token_hex(32)
         self.parser = AUTHENTICATION.Authentication({}, {}, self.authentication)
+
+    def test_basic_only_admin_credentials(self):
+        layout = {"machine-list": [{"hostip": "192.0.2.1", "pai-master": "true"}], "machine-sku": {}}
+        settings = {"jwt-secret": secrets.token_hex(32)}
+        parser = REST.RestServer(layout, settings, default_config("rest-server"))
+        rest = self.cluster["rest-server"] = parser.run()
+        self.authentication["OIDC"] = False
+        self.assertFalse(parser.validation_post(self.cluster)[0])
+        rest["default-pai-admin-username"] = "operator"
+        for value in (None, "      ", "short", 123):
+            rest["default-pai-admin-password"] = value
+            self.assertFalse(parser.validation_post(self.cluster)[0])
+        rest["default-pai-admin-password"] = secrets.token_hex(12)
+        self.assertTrue(parser.validation_post(self.cluster)[0])
+        template = "rest-server/deploy/rest-server.yaml.template"
+        self.assertIn("DEFAULT_PAI_ADMIN_PASSWORD", self.render(template))
+        self.authentication["OIDC"] = True
+        self.assertTrue(parser.validation_post(self.cluster)[0])
+        self.assertFalse(any(key.startswith("default-pai-admin") for key in rest))
+        self.assertNotIn("DEFAULT_PAI_ADMIN_", self.render(template))
+
+    def test_only_public_layout_is_mounted(self):
+        self.cluster["alert-manager"]["node-recycler"]["configured"] = True
+        for path in ("rest-server/deploy/rest-server.yaml.template",
+                     "alert-manager/deploy/alert-manager-deployment.yaml.template"):
+            spec = yaml.safe_load(self.render(path))["spec"]["template"]["spec"]
+            mounts = [m["name"] for container in spec["containers"] for m in container.get("volumeMounts", [])
+                      if m["mountPath"] == "/pai-cluster-config"]
+            self.assertEqual(len(mounts), 1)
+            volume = next(v for v in spec["volumes"] if v["name"] == mounts[0])
+            self.assertEqual(volume["configMap"], {"name": "pai-configuration",
+                                                   "items": [{"key": "layout.yaml", "path": "layout.yaml"}]})
+            self.assertFalse(any(v.get("secret", {}).get("secretName") == "pai-configuration"
+                                 for v in spec["volumes"]))
+
+    def test_service_credentials_and_legacy_monitor(self):
+        layout = {"machine-list": [{"hostip": "192.0.2.1", "pai-master": "true"}]}
+        password = 'private: "a" @/#%$(test)'
+        for service, fields in (("log-manager", ["admin_password", "jwt_secret"]), ("postgresql", ["passwd"])):
+            for key in fields:
+                self.assertNotIn(key, default_config(service))
+                for invalid in (None, "   ", 123, "private\0"):
+                    settings = dict.fromkeys(fields, password)
+                    settings[key] = invalid
+                    valid, error = service_parser(service, layout, settings).validation_pre()
+                    self.assertFalse(valid)
+                    self.assertIn(key, error)
+                    self.assertNotIn("private", error)
+            parser = service_parser(service, layout, dict.fromkeys(fields, password))
+            self.assertTrue(parser.validation_pre()[0])
+            self.cluster[service] = parser.run()
+        self.assertEqual(unquote(urlsplit(self.cluster["postgresql"]["connection-str"]).password), password)
+        self.assertNotIn(password, self.render("fluentd/deploy/fluentd-config.yaml.template"))
+        monitor = self.cluster["alert-manager"]["node-failure-detection"]["monitor"]
+        alert = service_parser("alert-manager", layout, {})
+        monitor["log-manager-password"] = "different"
+        valid, error = alert.validation_post(self.cluster)
+        self.assertFalse(valid)
+        self.assertNotIn("different", error)
+        monitor["log-manager-password"] = password
+        monitor["log-manager-username"] = self.cluster["log-manager"]["admin_name"]
+        self.assertTrue(alert.validation_post(self.cluster)[0])
+        self.assertNotIn("log-manager-password", monitor)
+        self.assertNotIn("log-manager-username", monitor)
+
+    def test_rest_requires_explicit_signing_key(self):
+        defaults = default_config("rest-server")
+        self.assertNotIn("jwt-secret", defaults)
+        defaults["jwt-secret"] = secrets.token_hex(32)
+        admin = {"default-pai-admin-username": "operator", "default-pai-admin-password": "test-only"}
+        for settings in [{}] + [{"jwt-secret": value} for value in
+                                (None, "", " \t\n", False, 123, [], {}, "private\x00value")]:
+            valid, error = REST.RestServer({}, dict(admin, **settings), defaults).validation_pre()
+            self.assertFalse(valid)
+            self.assertIn("rest-server.jwt-secret", error)
+            self.assertNotIn("private", error)
+
+    def test_rest_signing_key_round_trip(self):
+        layout = {"machine-list": [{"hostip": "192.0.2.1", "pai-master": "true"}], "machine-sku": {}}
+        for value in ("00123", "false", "  a: # '\"\\\n$(SERVER_PORT)$$  "):
+            settings = {"default-pai-admin-username": "operator", "default-pai-admin-password": "test-only",
+                        "jwt-secret": value}
+            parser = REST.RestServer(layout, settings, default_config("rest-server"))
+            self.assertEqual(parser.validation_pre(), (True, None))
+            self.cluster["rest-server"] = parser.run()
+            manifest = yaml.safe_load(self.render("rest-server/deploy/rest-server.yaml.template"))
+            env = manifest["spec"]["template"]["spec"]["containers"][0]["env"]
+            rendered = next(entry["value"] for entry in env if entry["name"] == "JWT_SECRET")
+            self.assertEqual(rendered, value.replace("$", "$$"))
 
     def render(self, relative_path):
         source = (ROOT / "src" / relative_path).read_text(encoding="utf-8")

@@ -4,7 +4,6 @@
 package proxy
 
 import (
-	"log"
 	"net/http"
 	"net/url"
 	"path"
@@ -30,20 +29,19 @@ func GetArgsFromRestfulUrl(url, key string) string {
 // new base url: https://XXX.openai.azure.com/openai/deployments/gpt-4-32k/chat/completions?api-version=2023-08-01-preview
 func ReplaceBaseURL(originalURL string, baseSpec *types.BaseSpec) *url.URL {
 	parsedURL, err := url.Parse(originalURL)
-	if err != nil {
-		log.Printf("Failed to parse original URL: %v", err)
+	if err != nil || baseSpec == nil || parsedURL.IsAbs() || parsedURL.Host != "" ||
+		!strings.HasPrefix(parsedURL.Path, "/") || path.Clean(parsedURL.Path) != parsedURL.Path ||
+		strings.ContainsAny(parsedURL.Path, "\\\x00") || parsedURL.Fragment != "" {
 		return nil
 	}
 
 	newURL, err := url.Parse(baseSpec.URL)
-	if err != nil {
-		log.Printf("Failed to parse new base URL: %v", err)
+	if err != nil || (newURL.Scheme != "http" && newURL.Scheme != "https") ||
+		newURL.Hostname() == "" || newURL.User != nil || newURL.Fragment != "" {
 		return nil
 	}
-	log.Printf("****************************************** %s\n", parsedURL.Path)
-
 	newURL.Path = path.Join(newURL.Path, parsedURL.Path)
-	log.Printf("****************************************** %s\n", newURL.Path)
+	newURL.RawPath = ""
 	//replace the api-version
 	queryParams := newURL.Query()
 	if baseSpec.Version != "" {

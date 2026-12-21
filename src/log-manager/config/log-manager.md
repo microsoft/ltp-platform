@@ -11,7 +11,10 @@
 
 #### How to configure cluster section in service-configuration.yaml
 
-All configurations in this section is optional. If you want to customized these value, you can configure it in service-configuration.yaml.
+Explicitly set `log-manager.admin_password` and `log-manager.jwt_secret` in
+private `services-configuration.yaml`. Both are required non-blank strings.
+REST and Alert Manager use the same Log Manager credentials. The examples
+below omit credentials.
 
 For example, if you want to use different port than the default 9103, add following to your service-configuration.yaml as following:
 ```yaml
@@ -26,8 +29,6 @@ Generated configuration means the object model after parsing. The parsed data wi
 log-manager:
   port: 9103
   admin_name: admin
-  admin_password: admin
-  jwt_secret: "jwt_secret"
   token_expired_second: 120
 ```
 

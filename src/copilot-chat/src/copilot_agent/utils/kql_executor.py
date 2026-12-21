@@ -6,7 +6,7 @@
 import os
 import re
 import pandas as pd
-from azure.kusto.data import KustoClient, KustoConnectionStringBuilder
+from azure.kusto.data import ClientRequestProperties, KustoClient, KustoConnectionStringBuilder
 from azure.kusto.data.exceptions import KustoServiceError
 from azure.kusto.ingest import QueuedIngestClient
 from azure.kusto.ingest import IngestionProperties
@@ -35,7 +35,7 @@ class KustoExecutor:
         self.env = os.getenv("ENVIRONMENT", "prod")
         self.token = os.getenv("KUSTO_KEY", None)
 
-    def execute_query(self, query):
+    def execute_query(self, query, *, dashboard=False):
         """Execute Kusto query with proper authentication based on environment."""
         if AGENT_MODE_LOCAL:
             kcsb = KustoConnectionStringBuilder.with_aad_user_token_authentication(self.cluster, self.token)
@@ -46,22 +46,31 @@ class KustoExecutor:
                 self.cluster, client_id=self.user_assigned_client_id)
         client = KustoClient(kcsb)
         try:
-            response = client.execute(self.db, query)
+            if dashboard:
+                properties = ClientRequestProperties()
+                for option in ("request_readonly", "request_remote_entities_disabled",
+                               "request_external_data_disabled", "request_external_table_disabled",
+                               "request_sandboxed_execution_disabled"):
+                    properties.set_option(option, True)
+                response = client.execute_query(self.db, query, properties)
+            else:
+                response = client.execute(self.db, query)
             data = response.primary_results[0].to_dict()
             return data
         except KustoServiceError as ex:
-            return {"error": str(ex)}
+            return {"error": "Dashboard query failed" if dashboard else str(ex)}
 
-    def execute_return_data(self, query):
+    def execute_return_data(self, query, *, dashboard=False):
         """Execute Kusto query with user authentication."""
         logger.debug(f'self.cluster is {self.cluster}')
         logger.debug(f'self.db is {self.db}')
-        logger.debug(f'query is {query}')
+        if not dashboard:
+            logger.debug(f'query is {query}')
         if not self.cluster or not self.db:
             logger.error("Missing cluster, database, or token information, end here")
             return {"result": "query not found, please perform manual investigation"}, -2
 
-        result = self.execute_query(query)
+        result = self.execute_query(query, dashboard=dashboard)
         if result is None:
             logger.error("An unknown error occurred during query execution")
             return {"result": "An unknown error occurred during query execution"}, -5

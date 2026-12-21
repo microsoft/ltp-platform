@@ -67,7 +67,7 @@ class download_configuration:
     def download_cluster_configuration(self, local_path):
 
         # cluster_id = conf_storage_util.get_cluster_id(self.KUBE_CONFIG_DEFAULT_LOCATION)
-        configuration_dict = conf_storage_util.get_conf_configmap(self.KUBE_CONFIG_DEFAULT_LOCATION)
+        configuration_dict = conf_storage_util.get_configuration(self.KUBE_CONFIG_DEFAULT_LOCATION)
 
         if configuration_dict is None:
             self.logger.error("The configuration doesn't exists on your cluster. Please upload it first.")
@@ -82,6 +82,8 @@ class download_configuration:
 
         conf_storage_util.create_path("{0}".format(local_path))
         for key in configuration_dict:
+            if os.path.basename(key) != key or key in (".", ".."):
+                raise ValueError("Invalid configuration filename")
             conf_storage_util.write_generated_file(configuration_dict[key], "{0}/{1}".format(local_path, key))
 
     def run(self):

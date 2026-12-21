@@ -129,27 +129,29 @@ class NodeStatusClient(KustoBaseClient):
     def get_status_group(self, status: str) -> str | None:
         """Get the group for a given status"""
         query = f"""
+        declare query_parameters(p_status:string);
         {self.attribute_table_name}
-        | where Status == '{status}'
+        | where Status == p_status
         | project Group
         """
-        results = self.execute_query(query)
+        results = self.execute_query(query, p_status=status)
         return results[0]["Group"] if results else None
 
     def get_node_status(self,
                         hostname: str,
                         timestamp: datetime = None) -> Optional[NodeStatusRecord]:
         """Get node status at a specific time"""
-        timestamp_str = None
+        parameters = dict(p_node=hostname, p_endpoint=str(self.endpoint))
+        query = f"""
+        declare query_parameters(p_node:string, p_endpoint:string, p_time:string='');
+        {self.table_name}
+        | where HostName == p_node and Endpoint == p_endpoint
+        """
         if timestamp is not None:
-            timestamp_str = convert_timestamp(timestamp, format="str")
-        query = f"{self.table_name} | where HostName == '{hostname}'"
-        escaped_endpoint = str(self.endpoint).replace("'", "''")
-        query += f" | where Endpoint == '{escaped_endpoint}'"
-        if timestamp_str is not None:
-            query += f" | where Timestamp <= datetime({timestamp_str})"
+            parameters["p_time"] = convert_timestamp(timestamp, format="str")
+            query += " | where Timestamp <= todatetime(p_time)"
         query += " | summarize arg_max(Timestamp, *) by HostName"
-        results = self.execute_query(query)
+        results = self.execute_query(query, **parameters)
 
         if not results or len(results) == 0:
             return None

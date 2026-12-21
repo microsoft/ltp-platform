@@ -153,7 +153,7 @@ spec:
 {% endif %}
         # The URL of write merger.
         - name: WRITE_MERGER_URL
-          value: "{{ cluster_cfg['database-controller']['write-merger-url'] }}"
+          value: "http://127.0.0.1:{{ cluster_cfg['database-controller']['write-merger-port'] }}"
         # Max rpc concurrency for framework watcher
         - name: MAX_RPC_CONCURRENCY
           value: "{{ cluster_cfg['database-controller']['framework-watcher-max-rpc-concurrency'] }}"
@@ -262,7 +262,7 @@ spec:
           value: "{{ cluster_cfg['database-controller']['db-poller-interval-second'] }}"
         # The URL of write merger.
         - name: WRITE_MERGER_URL
-          value: "{{ cluster_cfg['database-controller']['write-merger-url'] }}"
+          value: "http://127.0.0.1:{{ cluster_cfg['database-controller']['write-merger-port'] }}"
         # Max rpc concurrency for db poller
         - name: MAX_RPC_CONCURRENCY
           value: "{{ cluster_cfg['database-controller']['db-poller-max-rpc-concurrency'] }}"

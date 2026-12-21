@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timezone
 import pandas as pd
 
-from azure.kusto.data import KustoClient, KustoConnectionStringBuilder
+from azure.kusto.data import ClientRequestProperties, KustoClient, KustoConnectionStringBuilder
 from azure.kusto.ingest import (IngestionProperties, QueuedIngestClient,
                                 ReportLevel)
 from azure.kusto.data.data_format import DataFormat
@@ -49,7 +49,7 @@ class KustoManageClient:
                 cluster, client_id=self.user_assigned_client_id)
         return KustoClient(kcsb)
 
-    def execute_command(self, query):
+    def execute_command(self, query, parameters=None):
         """Execute a Kusto query and return the results.
         Args:
             query (str): The Kusto query to execute.
@@ -57,7 +57,13 @@ class KustoManageClient:
             list: A list of dictionaries representing the query results, or None if no results.
         """
         try:
-            response = self.kusto_client.execute(self.database, query)
+            if parameters:
+                properties = ClientRequestProperties()
+                for name, value in parameters.items():
+                    properties.set_parameter(name, value)
+                response = self.kusto_client.execute_query(self.database, query, properties)
+            else:
+                response = self.kusto_client.execute(self.database, query)
             if response is None:
                 print("No response from Kusto query.")
                 return None

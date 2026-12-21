@@ -14,6 +14,25 @@ Workflow:
 
 ## Configuration
 
+`/healthz` is public. Model discovery and POST completion requests require
+`Authorization` and are routed using REST-authorized model jobs. Discovery
+follows no redirects. Job details must supply a unicast container IP and numeric
+HTTP port. Restrict allowed workload networks via cluster egress policy.
+
+Set positive integers under `model-proxy` in `services-configuration.yaml`.
+Missing settings use these defaults. Invalid settings, including `concurrency`
+above `max-concurrency`, fail validation and startup rather than being clamped.
+
+| Setting | Environment | Default | Scope |
+| --- | --- | ---: | --- |
+| `max-request-bytes` | `MAX_REQUEST_BYTES` | 134217728 (128 MiB) | Each POST completion request; excess returns 413. Inference responses are not capped. |
+| `max-discovery-response-bytes` | `MAX_DISCOVERY_RESPONSE_BYTES` | 67108864 (64 MiB) | Each upstream discovery response; an oversized job list fails discovery, while an oversized job detail, config or model list skips that job. |
+| `concurrency` | `FETCH_JOB_CONCURRENCY` | 10 | Workers per discovery lookup. |
+| `max-concurrency` | `MAX_FETCH_JOB_CONCURRENCY` | 256 | Upper bound on configured workers, not a global worker pool. |
+
+The proxy reads bodies on demand. Concurrent requests and lookups can each
+consume their own limits; size these settings for available memory.
+
 ### Requirements 
 
 - LTP model serving jobs should be deployed in the LTP cluster, and names of these jobs must include `model-serving`.

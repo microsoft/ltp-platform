@@ -5,6 +5,7 @@ package main
 
 import (
 	"flag"
+	"log"
 
 	"modelproxy/proxy"
 	"modelproxy/trace"
@@ -25,6 +26,9 @@ func init() {
 
 func main() {
 	flag.Parse()
+	if err := proxy.ConfigureLimits(); err != nil {
+		log.Fatal(err)
+	}
 
 	config := types.Config{
 		Server: &types.Server{

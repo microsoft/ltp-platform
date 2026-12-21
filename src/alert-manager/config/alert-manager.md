@@ -98,3 +98,26 @@ alert-manager:
 ```
 
 Similarly, we can get the generated configuration if `alert-handler` is partially configured.
+
+#### Alert delivery contracts
+
+The node failure monitor uses `log-manager.admin_name` and
+`log-manager.admin_password`. Remove the old `log-manager-username` and
+`log-manager-password` overrides under `alert-manager.node-failure-detection.monitor`.
+Matching legacy values are accepted; conflicts fail configuration validation.
+
+- Use HTTPS for Lucia. Diagnosis, reports and PNG downloads use Requests'
+  standard certificate and hostname verification. For a private CA, supply a
+  trusted PEM bundle via `REQUESTS_CA_BUNDLE` in both workloads. Keep public
+  roots needed by other Requests calls. There is no insecure retry.
+- The bundled Alertmanager posts `application/json` to its same-pod handler on
+  localhost. The handler binds only to `127.0.0.1`. Actions check the socket
+  peer, not forwarded headers, and reject
+  `Origin` and `Sec-Fetch-Site` headers. This limits the caller to the pod,
+  **not** a verified process identity. Remote senders or stronger peer
+  authentication require an agreed credential and rotation contract;
+  downstream bearer credentials are not webhook authentication.
+- Template names are single ConfigMap directory names (letters, digits, `_`,
+  `-`, and non-leading dots). Quota notices are text. The Lucia renderer keeps
+  basic Markdown formatting, tables and inline base64 PNGs; other markup is
+  displayed as text. Refresh the templates with the handler.

@@ -62,8 +62,10 @@ class KustoBaseClient:
         ```"""
         self.kusto_client.execute_command(mapping_query)
 
-    def execute_query(self, query: str) -> List[Dict[str, Any]]:
+    def execute_query(self, query: str, **parameters: str) -> List[Dict[str, Any]]:
         """Execute a Kusto query and return results"""
+        if parameters:
+            return self.kusto_client.execute_command(query, parameters=parameters)
         return self.kusto_client.execute_command(query)
 
     def execute_command(self, command: str) -> None:

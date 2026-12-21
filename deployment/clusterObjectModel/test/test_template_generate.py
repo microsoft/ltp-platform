@@ -17,6 +17,7 @@
 
 
 import os
+import secrets
 import shutil
 import sys
 import tempfile
@@ -61,8 +62,20 @@ class TestTemplateGenerate(unittest.TestCase):
 
     def test_template_generate(self):
 
-        com_handler = cluster_object_model("{0}/data/configuration-template-generate".format(package_directory_com))
-        com = com_handler.service_config()
+        with tempfile.TemporaryDirectory() as directory:
+            shutil.copytree(os.path.join(package_directory_com, "data/configuration-template-generate"),
+                            os.path.join(directory, "config"))
+            path = os.path.join(directory, "config", "services-configuration.yaml")
+            with open(path) as stream:
+                settings = yaml.safe_load(stream)
+            settings["rest-server"]["jwt-secret"] = secrets.token_hex(32)
+            settings["rest-server"]["default-pai-admin-password"] = secrets.token_hex(16)
+            settings["log-manager"] = {"admin_password": secrets.token_hex(16), "jwt_secret": secrets.token_hex(32)}
+            settings["postgresql"] = {"passwd": secrets.token_hex(16)}
+            settings["job-exporter"] = {"port": 9102}
+            with open(path, "w") as stream:
+                yaml.safe_dump(settings, stream)
+            com = cluster_object_model(os.path.dirname(path)).service_config()
         src_path = "{0}/../../../src".format(package_directory_com)
 
         service_list = list()

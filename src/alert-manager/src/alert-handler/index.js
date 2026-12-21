@@ -41,8 +41,8 @@ app.use(bearerToken());
 app.use('/', actions);
 
 const port = parseInt(process.env.SERVER_PORT);
-app.listen(port, () => {
-  logger.info(`alert-handler listening at http://localhost:${port}`);
+app.listen(port, '127.0.0.1', () => {
+  logger.info(`alert-handler listening at http://127.0.0.1:${port}`);
 });
 
 // check completed jobs which were used to fix NvidiaGPULowPerf issue every 1 hour

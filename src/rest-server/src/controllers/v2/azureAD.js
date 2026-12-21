@@ -4,6 +4,7 @@
 // module dependencies
 
 const authnConfig = require('@pai/config/authn');
+const { createHash, randomBytes } = require('crypto');
 const querystring = require('querystring');
 const axios = require('axios');
 const createError = require('@pai/utils/error');
@@ -16,10 +17,17 @@ const { ManagedIdentityCredential } = require('@azure/identity');
 
 let managedIdentityCredential;
 
+// The IdP returns state by cross-site form POST. Bind the entire value to
+// the initiating browser without sharing server-side sessions across replicas.
+const stateCookie = { secure: true, httpOnly: true, sameSite: 'none', path: '/' };
+const statePrefix = '__Host-pai-oidc-';
+const stateDigest = (state) => createHash('sha256').update(state).digest('hex');
+
 const requestAuthCode = async (req, res, next) => {
   let state;
   try {
     state = {
+      nonce: randomBytes(32).toString('hex'),
       redirect: getLoginRedirect(req.query.redirect_uri),
       from: getFromRedirect(req.query.from),
     };
@@ -35,6 +43,18 @@ const requestAuthCode = async (req, res, next) => {
     scope = `${scope} https://${authnConfig.OIDCConfig.msgraph_host}/directory.read.all`;
   }
   const requestURL = authnConfig.OIDCConfig.authorization_endpoint;
+  const serialized = JSON.stringify(state);
+  const pending = Object.keys(req.cookies || {}).filter((key) =>
+    key.startsWith(statePrefix),
+  );
+  const limit = authnConfig.OIDCConfig.nonceMaxAmount ?? 10;
+  for (const name of pending.slice(0, Math.max(0, pending.length + 1 - limit))) {
+    res.clearCookie(name, stateCookie);
+  }
+  res.cookie(statePrefix + state.nonce, stateDigest(serialized), {
+    ...stateCookie,
+    maxAge: (authnConfig.OIDCConfig.nonceLifetime ?? 3600) * 1000,
+  });
   return res.redirect(
     `${requestURL}?` +
       querystring.stringify({
@@ -43,7 +63,7 @@ const requestAuthCode = async (req, res, next) => {
         redirect_uri: redirectUri,
         response_mode: responseMode,
         scope: scope,
-        state: JSON.stringify(state),
+        state: serialized,
       }),
   );
 };
@@ -51,31 +71,48 @@ const requestAuthCode = async (req, res, next) => {
 const requestTokenWithCode = async (req, res, next) => {
   try {
     let state;
-    try {
-      state = JSON.parse(req.body.state);
-    } catch (error) {
-      throw createError(
-        'Bad Request',
-        'InvalidOidcState',
-        'OIDC state must be a JSON object with a redirect URL.',
-      );
+    if (req.body && typeof req.body.state === 'string') {
+      try {
+        state = JSON.parse(req.body.state);
+      } catch (error) {
+        // Handle malformed JSON like a missing or non-string form field.
+        state = null;
+      }
     }
     if (
       !state ||
       typeof state !== 'object' ||
       Array.isArray(state) ||
-      typeof state.redirect !== 'string'
+      typeof state.redirect !== 'string' ||
+      typeof state.nonce !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(state.nonce)
     ) {
       throw createError(
         'Bad Request',
         'InvalidOidcState',
-        'OIDC state must be a JSON object with a redirect URL.',
+        'OIDC state must include a redirect URL and nonce.',
       );
     }
     // State is client-controlled, so validate before exchanging the code.
     req.returnBackURI = getLoginRedirect(state.redirect);
     req.fromURI = getFromRedirect(state.from);
     const authCode = req.body.code;
+    if (typeof authCode !== 'string' || !authCode.trim()) {
+      throw createError(
+        'Bad Request',
+        'InvalidOidcCode',
+        'OIDC callback requires a single authorization code.',
+      );
+    }
+    const cookieName = statePrefix + state.nonce;
+    if (req.cookies?.[cookieName] !== stateDigest(req.body.state)) {
+      throw createError(
+        'Bad Request',
+        'InvalidOidcState',
+        'Invalid or expired OIDC state.',
+      );
+    }
+    res.clearCookie(cookieName, stateCookie);
     let scope = `https://${authnConfig.OIDCConfig.msgraph_host}/user.read`;
     if (authnConfig.groupConfig.groupDataSource === 'ms-graph') {
       scope = `${scope} https://${authnConfig.OIDCConfig.msgraph_host}/directory.read.all`;

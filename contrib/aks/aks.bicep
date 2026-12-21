@@ -424,6 +424,8 @@ resource configAks 'Microsoft.ContainerInstance/containerGroups@2023-05-01' = {
               sed -i "s|__CLIENT_ID__|${ACR_CLIENT_ID}|g" ./wi-image-cred-provider.yaml
               kubectl apply -f ./wi-image-cred-provider.yaml
 
+              kubectl -n kube-system wait --for=condition=complete job/hubble-certgen-bootstrap --timeout=15m
+
               az aks update -g $RESOURCEGROUP -n aks-openpai --disable-local-accounts
               az container delete -g $RESOURCEGROUP -n configaks -y
               ''')

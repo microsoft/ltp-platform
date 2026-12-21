@@ -59,6 +59,13 @@ This contrib aims to help you deploy a OpenPAI cluster on Azure using AKS Engine
 ## OpenPAI Deployment
 
 1. Prepare the [configuration file](./config.yaml), replace the variables with parameters in previous steps.
+This generator uses Basic authentication. In your private `openpai_config` set
+`admin_account`, `admin_password`, `jwt_secret`, `log_manager_password`,
+`log_manager_jwt_secret` and `postgresql_password` to non-empty quoted strings.
+For existing deployments, supply the current values;
+there is no fallback. Keep the file and generated `.azure_quick_start` directory
+private. The startup script no longer prints the credentials.
+
 To use Cluster Autosaler, specify the following lines in `openpai_worker_vmss`:
 
     ```yaml

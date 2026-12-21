@@ -22,7 +22,6 @@ import logging
 import logging.config
 
 from . import conf_storage_util
-from ..paiLibrary.common import file_handler
 from ..utility import pai_version
 
 
@@ -98,11 +97,10 @@ class UploadConfiguration:
     def upload_latest_configuration(self):
         conf_dict = dict()
         for config_name in self.upload_list:
+            if config_name.endswith(".old"):
+                raise ValueError("Configuration backups must not be uploaded")
             conf_dict[config_name] = conf_storage_util.read_file_from_path("{0}/{1}".format(self.config_path, config_name))
-        if file_handler.file_exist_or_not("{0}/services-configuration.yaml.old".format(self.config_path)):
-            conf_dict["services-configuration.yaml.old"] = conf_storage_util.read_file_from_path(
-                "{0}/services-configuration.yaml.old".format(self.config_path))
-        conf_storage_util.update_conf_configmap(self.KUBE_CONFIG_DEFAULT_LOCATION, conf_dict)
+        conf_storage_util.update_configuration(self.KUBE_CONFIG_DEFAULT_LOCATION, conf_dict)
 
 
     def run(self):

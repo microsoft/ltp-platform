@@ -419,15 +419,22 @@ class Updater:
             raise RuntimeError(f"{step['service']} {step['action']} failed "
                                f"(exit {step['exit_code']})")
 
+    def finish_step(self, step):
+        if step["service"] == "cilium" and step["action"] == "apply":
+            run_command(["kubectl", "wait", "-n", "kube-system", "--for=condition=complete",
+                         "job/hubble-certgen-bootstrap", f"--timeout={self.args.timeout}s"],
+                        timeout=self.args.timeout + 5, cwd=self.root)
+        step["state"] = "succeeded"
+        step.pop("error", None)
+        self.save()
+
     def perform(self, step, manifest_copy):
         ensure_ended(step.get("execution"), self.operation_lock)
         if step["state"] == "succeeded":
             return
         self.collect_result(step)
         if step.get("exit_code") == 0:
-            step["state"] = "succeeded"
-            step.pop("error", None)
-            self.save()
+            self.finish_step(step)
             return
         service, action = step["service"], step["action"]
         if (action == "delete" and step.get("execution") and "exit_code" not in step
@@ -446,8 +453,7 @@ class Updater:
             command = [str(self.root / "paictl.py"), "service", action,
                        "-n", service]
         self.execute(step, command)
-        step["state"] = "succeeded"
-        self.save()
+        self.finish_step(step)
 
     def summary(self):
         if self.state and isinstance(self.state.get("steps"), list):

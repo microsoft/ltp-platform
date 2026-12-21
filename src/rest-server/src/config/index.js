@@ -28,6 +28,15 @@ require.extensions['.mustache'] = (module, filename) => {
 
 dotenv.config();
 
+const jwtSecret = process.env.JWT_SECRET;
+if (
+  typeof jwtSecret !== 'string' ||
+  !jwtSecret.trim() ||
+  jwtSecret.includes('\0')
+) {
+  throw new Error('JWT_SECRET must be a non-blank string without NUL characters');
+}
+
 mustache.escape = (string) => {
   // https://stackoverflow.com/questions/15783701/which-characters-need-to-be-escaped-when-using-bash/27817504#27817504
   return (
@@ -60,7 +69,7 @@ let config = {
   env: process.env.NODE_ENV,
   logLevel: process.env.LOG_LEVEL,
   serverPort: process.env.SERVER_PORT,
-  jwtSecret: process.env.JWT_SECRET,
+  jwtSecret,
 };
 
 // define config schema
