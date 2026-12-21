@@ -45,13 +45,8 @@ fi
 kubectl delete job write-etc-hosts --ignore-not-found || exit $?
 
 {% if cluster_cfg['cluster']['docker-registry']['secret-name'] %}
-if kubectl get secret -n default | grep -q "{{ cluster_cfg['cluster']['docker-registry']['secret-name'] }}"; then
-    kubectl delete secret {{ cluster_cfg['cluster']['docker-registry']['secret-name'] }} -n default || exit $?
-fi
-
-if kubectl get secret -n kube-system | grep -q "{{ cluster_cfg['cluster']['docker-registry']['secret-name'] }}"; then
-    kubectl delete secret {{ cluster_cfg['cluster']['docker-registry']['secret-name'] }} -n kube-system || exit $?
-fi
+kubectl delete secret {{ cluster_cfg['cluster']['docker-registry']['secret-name'] }} -n default --ignore-not-found || exit $?
+kubectl delete secret {{ cluster_cfg['cluster']['docker-registry']['secret-name'] }} -n kube-system --ignore-not-found || exit $?
 {% endif %}
 
 if kubectl get priorityclass | grep -q "pai-daemon-priority"; then

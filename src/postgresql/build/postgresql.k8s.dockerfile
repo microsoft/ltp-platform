@@ -14,17 +14,17 @@
 # NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
 # DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-FROM golang:1.26.11 AS gosu
+FROM golang:1.27.5 AS gosu
 
 WORKDIR /src
 
 RUN git clone --branch 1.19 --depth 1 https://github.com/tianon/gosu.git .
 
-RUN go mod edit -go=1.26.11 \
- && go mod edit -toolchain=go1.26.11 \
- && go mod tidy -compat=1.26.11
+RUN go mod edit -go=1.26.12 \
+ && go mod edit -toolchain=go1.26.12 \
+ && go mod tidy -compat=1.26.12
 
-RUN go get -u ./... && go mod tidy -compat=1.26.11
+RUN go get github.com/moby/sys/user@v0.5.1 golang.org/x/sys@v0.51.0 && go mod tidy -compat=1.26.12
 
 RUN go mod download
 

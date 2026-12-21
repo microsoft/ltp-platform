@@ -19,7 +19,7 @@ FROM node:24 AS infinity-build
 ARG TARGETOS
 ARG TARGETARCH
 
-ENV GOVERSION=1.26.11
+ENV GOVERSION=1.27.5
 ENV GRAFANA_INFINITY_PLUGIN_VERSION=v3.11.3
 
 ENV GOPATH=/usr/local/go
@@ -35,7 +35,7 @@ RUN git clone --branch ${GRAFANA_INFINITY_PLUGIN_VERSION} --depth 1 https://gith
 
 RUN go get golang.org/x/crypto@v0.56.0 && \
     go get google.golang.org/grpc@v1.83.2 && \
-    go get golang.org/x/net@v0.62.0 && \
+    go get golang.org/x/net@v0.64.0 && \
     go get go.opentelemetry.io/otel/sdk@v1.47.0 \
       go.opentelemetry.io/otel/trace@v1.47.0 && \
     go mod tidy
@@ -56,7 +56,7 @@ FROM node:24 AS prometheus-build
 
 ARG TARGETARCH
 ARG GRAFANA_PROMETHEUS_PLUGIN_VERSION=13.2.5
-ARG GRAFANA_PROMETHEUS_GO_VERSION=1.27.4
+ARG GRAFANA_PROMETHEUS_GO_VERSION=1.27.5
 
 ENV GOPATH=/go
 ENV GOBIN=$GOPATH/bin
@@ -74,9 +74,9 @@ WORKDIR /usr/src/prometheus
 RUN git clone --branch v${GRAFANA_PROMETHEUS_PLUGIN_VERSION} --depth 1 \
     https://github.com/grafana/grafana-prometheus-datasource.git .
 
-RUN go -C pkg/promlib get golang.org/x/net@v0.62.0 && \
+RUN go -C pkg/promlib get golang.org/x/net@v0.64.0 && \
     go -C pkg/promlib mod tidy && \
-    go get golang.org/x/net@v0.62.0 && \
+    go get golang.org/x/net@v0.64.0 && \
     go mod tidy
 
 RUN corepack enable npm && npm ci --no-audit --no-fund && npm run build
