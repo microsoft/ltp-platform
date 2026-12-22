@@ -102,14 +102,17 @@ resource lb 'Microsoft.Network/loadBalancers@2023-11-01' = {
         name: 'backend-pool'
       }
     ]
-    inboundNatPools: [
+    inboundNatRules: [
       {
-        name: 'ssh-nat-pool'
+        name: 'ssh-nat-rule'
         properties: {
+          backendAddressPool: {
+            id: resourceId('Microsoft.Network/loadBalancers/backendAddressPools', lbName, 'backend-pool')
+          }
           frontendIPConfiguration: {
             id: resourceId('Microsoft.Network/loadBalancers/frontendIPConfigurations', lbName, 'frontend-config')
           }
-          protocol: 'tcp'
+          protocol: 'Tcp'
           frontendPortRangeStart: 50000
           frontendPortRangeEnd: 50999
           backendPort: 22
