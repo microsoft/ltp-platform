@@ -18,7 +18,7 @@
 // module dependencies
 const axios = require('axios');
 const yaml = require('js-yaml');
-const status = require('statuses');
+const writeFramework = require('./write-merger');
 const runtimeEnv = require('./runtime-env');
 const launcherConfig = require('@pai/config/launcher');
 const createError = require('@pai/utils/error');
@@ -1379,71 +1379,25 @@ const put = async (frameworkName, config, rawConfig) => {
     priorityClassDef = getPriorityClassDef(frameworkName, podPriority);
   }
 
-  // send request to DB controller
-  let response;
-  try {
-    response = await axios({
-      method: 'put',
-      url:
-        launcherConfig.writeMergerUrl +
-        '/api/v1/frameworkRequest/' +
-        encodeName(frameworkName),
-      data: {
-        frameworkRequest: frameworkDescription,
-        submissionTime: submissionTime,
-        configSecretDef: configSecretDef,
-        userExtensionSecretDef: userExtensionSecretDef,
-        priorityClassDef: priorityClassDef,
-        dockerSecretDef: dockerSecretDef,
-        tokenSecretDef: tokenSecretDef,
-      },
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-  } catch (error) {
-    if (error.response != null) {
-      response = error.response;
-    } else {
-      throw error;
-    }
-  }
-  if (response.status !== status('OK')) {
-    throw createError(response.status, 'UnknownError', response.data.message);
-  }
+  await writeFramework('PUT', encodeName(frameworkName), {
+    frameworkRequest: frameworkDescription,
+    submissionTime,
+    configSecretDef,
+    userExtensionSecretDef,
+    priorityClassDef,
+    dockerSecretDef,
+    tokenSecretDef,
+  });
 };
 
 const execute = async (frameworkName, executionType) => {
-  let response;
-  try {
-    const patchData = {
-      spec: {
-        executionType: `${executionType.charAt(0)}${executionType
-          .slice(1)
-          .toLowerCase()}`,
-      },
-    };
-    response = await axios({
-      method: 'PATCH',
-      url:
-        launcherConfig.writeMergerUrl +
-        '/api/v1/frameworkRequest/' +
-        encodeName(frameworkName),
-      data: patchData,
-      headers: {
-        'Content-Type': 'application/merge-patch+json',
-      },
-    });
-  } catch (error) {
-    if (error.response != null) {
-      response = error.response;
-    } else {
-      throw error;
-    }
-  }
-  if (response.status !== status('OK')) {
-    throw createError(response.status, 'UnknownError', response.data.message);
-  }
+  await writeFramework('PATCH', encodeName(frameworkName), {
+    spec: {
+      executionType: `${executionType.charAt(0)}${executionType
+        .slice(1)
+        .toLowerCase()}`,
+    },
+  });
 };
 
 const getConfig = async (frameworkName) => {

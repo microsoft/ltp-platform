@@ -6,6 +6,7 @@ const logger = require('@dbc/common/logger');
 const AsyncLock = require('async-lock');
 const DatabaseModel = require('openpaidbsdk');
 const config = require('@dbc/write-merger/config');
+const { authorized } = require('@dbc/common/write-merger-auth');
 const {
   Snapshot,
   AddOns,
@@ -55,8 +56,9 @@ function requireServiceWrite(req, res, next) {
   if (!['PUT', 'PATCH', 'POST'].includes(req.method)) {
     return next();
   }
-  // REST server, watcher and poller use JSON without browser headers.
-  // This rejects browser writes, but does not authenticate service identity.
+  if (!authorized(req.get('Authorization'))) {
+    return next(createError(401, 'Write Merger service authentication required.'));
+  }
   if (
     req.get('Origin') !== undefined ||
     req.get('Sec-Fetch-Site') !== undefined

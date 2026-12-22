@@ -169,6 +169,11 @@ spec:
 {% endif %}
         - name: WRITE_MERGER_URL
           value: {{ cluster_cfg['database-controller']['write-merger-url'] }}
+        - name: WRITE_MERGER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: write-merger-token
+              key: token
         - name: DEFAULT_COMPUTING_DEVICE_TYPE
           value: {{ cluster_cfg['rest-server']['default-computing-device-type'] }}
         - name: HIVED_COMPUTING_DEVICE_ENVS

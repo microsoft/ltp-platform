@@ -16,7 +16,7 @@ const {
 } = require('@dbc/common/framework');
 const interval = require('interval-promise');
 const config = require('@dbc/poller/config');
-const fetch = require('node-fetch');
+const postWatchEvent = require('@dbc/common/post-watch-event');
 const { deleteFramework } = require('@dbc/common/k8s');
 const {
   getStatusCode,
@@ -40,15 +40,7 @@ const databaseModel = new DatabaseModel(
 );
 
 async function postMockedEvent(snapshot, eventType) {
-  const res = await fetch(`${config.writeMergerUrl}/api/v1/watchEvents/${eventType}`, {
-    method: 'POST',
-    body: snapshot.getString(),
-    headers: { 'Content-Type': 'application/json' },
-    timeout: config.writeMergerConnectionTimeoutSecond * 1000,
-  });
-  if (!res.ok) {
-    throw new Error(`Write merger rejected ${eventType} event (HTTP ${res.status}).`);
-  }
+  await postWatchEvent(config, eventType, snapshot.getString());
 }
 
 function deleteHandler(snapshot, pollingTs) {

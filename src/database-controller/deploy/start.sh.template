@@ -5,6 +5,7 @@
 
 pushd $(dirname "$0") > /dev/null
 
+PYTHONPATH="../../../deployment" python -m k8sPaiLibrary.maintaintool.write_merger_secret || exit $?
 kubectl apply --overwrite=true -f rbac.yaml || exit $?
 
 kubectl apply --overwrite=true -f database-controller.yaml || exit $?

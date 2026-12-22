@@ -106,6 +106,23 @@ class TestManagedIdentityAuthentication(unittest.TestCase):
         self.assertFalse(any(key.startswith("default-pai-admin") for key in rest))
         self.assertNotIn("DEFAULT_PAI_ADMIN_", self.render(template))
 
+    def test_only_write_merger_participants_receive_the_shared_secret(self):
+        self.cluster["internal-storage"] = {"root-path": "/storage"}
+        self.cluster["database-controller"].update(default_config("database-controller"))
+        consumers = []
+        for service in ("database-controller", "rest-server"):
+            spec = yaml.safe_load(self.render(f"{service}/deploy/{service}.yaml.template"))["spec"]["template"]["spec"]
+            for container in spec.get("initContainers", []) + spec["containers"]:
+                for entry in container.get("env", []):
+                    if entry["name"] == "WRITE_MERGER_TOKEN":
+                        self.assertEqual(entry, {"name": "WRITE_MERGER_TOKEN", "valueFrom": {
+                            "secretKeyRef": {"name": "write-merger-token", "key": "token"}}})
+                        consumers.append(container["name"])
+            start = self.render(f"{service}/deploy/start.sh.template")
+            self.assertLess(start.index("k8sPaiLibrary.maintaintool.write_merger_secret"),
+                            start.index(f"-f {service}.yaml"))
+        self.assertCountEqual(consumers, ["write-merger", "framework-watcher", "poller", "rest-server"])
+
     def test_only_public_layout_is_mounted(self):
         self.cluster["alert-manager"]["node-recycler"]["configured"] = True
         for path in ("rest-server/deploy/rest-server.yaml.template",

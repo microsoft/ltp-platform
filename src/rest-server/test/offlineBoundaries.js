@@ -9,7 +9,7 @@ const test = global.it || require('node:test');
 const error = (_, code) => Object.assign(new Error(code), { code });
 error.unknown = (err) => err;
 
-function load(file, mocks = {}) {
+function load(file, mocks = {}, env = process.env) {
   const mod = {};
   const source = fs.readFileSync(require.resolve('../src/' + file), 'utf8');
   const dependencies = {
@@ -18,11 +18,50 @@ function load(file, mocks = {}) {
     '@pai/middlewares/v2/asyncHandler': (fn) => fn,
     ...mocks,
   };
-  vm.compileFunction(source, ['module', 'require'])(mod, (name) =>
-    name in dependencies ? dependencies[name] : require(name),
+  vm.compileFunction(source, ['module', 'require', 'process'])(
+    mod,
+    (name) => name in dependencies ? dependencies[name] : require(name),
+    { env },
   );
   return mod.exports;
 }
+
+test('framework writes use only the service token and never follow redirects or expose Axios errors', async () => {
+  const token = require('node:crypto').randomBytes(32).toString('hex');
+  const requests = [];
+  const client = (value) => load('models/v2/job/write-merger', {
+    '@pai/config/launcher': { writeMergerUrl: 'http://merger.example' },
+    '@pai/utils/error': (status, code, message) => Object.assign(new Error(message), { status }),
+    axios: async (options) => {
+      requests.push(options);
+      if (requests.length === 3) throw { response: { status: 307 }, config: options };
+      if (requests.length === 4) throw Object.assign(new Error(token), { config: options });
+      if (requests.length === 5) return { status: 401, data: { message: `Bearer ${token}` } };
+      return { status: 200 };
+    },
+  }, { WRITE_MERGER_TOKEN: value });
+  for (const invalid of [undefined, '', ' ', 'invalid']) {
+    assert.throws(() => client(invalid), /Missing or invalid WRITE_MERGER_TOKEN/);
+  }
+  const write = client(token);
+  for (const method of ['PUT', 'PATCH']) {
+    await write(method, 'job', { spec: {} });
+    const request = requests[requests.length - 1];
+    assert.equal(request.url, 'http://merger.example/api/v1/frameworkRequest/job');
+    assert.equal(request.headers.Authorization, `Bearer ${token}`);
+    assert.equal(request.headers['Content-Type'],
+      method === 'PATCH' ? 'application/merge-patch+json' : 'application/json');
+    assert.equal(request.maxRedirects, 0);
+    assert.equal(request.proxy, false);
+    assert.ok(!JSON.stringify(request.data).includes(token));
+  }
+  for (const method of ['PUT', 'PATCH']) {
+    await assert.rejects(write(method, 'job', {}), (err) =>
+      err.status === 502 && !err.config && !err.message.includes(token));
+  }
+  await assert.rejects(write('PUT', 'job', {}), (err) =>
+    err.status === 401 && !err.message.includes(token));
+});
 
 test('startup requires an explicit JWT_SECRET and preserves valid strings', () => {
   const source = fs.readFileSync(require.resolve('../src/config/index'), 'utf8');

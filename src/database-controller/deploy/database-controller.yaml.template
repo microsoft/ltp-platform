@@ -65,6 +65,11 @@ spec:
         image: {{ cluster_cfg["cluster"]["docker-registry"]["prefix"] }}database-controller:{{ cluster_cfg["cluster"]["docker-registry"]["tag"] }}
         imagePullPolicy: Always
         env:
+        - name: WRITE_MERGER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: write-merger-token
+              key: token
         # Log level of all logs. You can choose from error, warn, info, http, verbose, debug, and silly. Default value is info.
         - name: LOG_LEVEL
           value: "{{ cluster_cfg['database-controller']['log-level'] }}"
@@ -154,6 +159,11 @@ spec:
         # The URL of write merger.
         - name: WRITE_MERGER_URL
           value: "http://127.0.0.1:{{ cluster_cfg['database-controller']['write-merger-port'] }}"
+        - name: WRITE_MERGER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: write-merger-token
+              key: token
         # Max rpc concurrency for framework watcher
         - name: MAX_RPC_CONCURRENCY
           value: "{{ cluster_cfg['database-controller']['framework-watcher-max-rpc-concurrency'] }}"
@@ -263,6 +273,11 @@ spec:
         # The URL of write merger.
         - name: WRITE_MERGER_URL
           value: "http://127.0.0.1:{{ cluster_cfg['database-controller']['write-merger-port'] }}"
+        - name: WRITE_MERGER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: write-merger-token
+              key: token
         # Max rpc concurrency for db poller
         - name: MAX_RPC_CONCURRENCY
           value: "{{ cluster_cfg['database-controller']['db-poller-max-rpc-concurrency'] }}"
