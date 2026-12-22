@@ -2,10 +2,10 @@
 <div style="display: flex; flex-direction: column; height: 100%">
   <section class='content-header'>
     <%= breadcrumb({
-      breadcrumbTitle: 'Hardware Utilization: ' + instance.split(':')[0],
+      breadcrumbTitle: 'Hardware Utilization: ' + hostname,
       pages: [
         {'path': '/cluster-view/hardware.html', 'title': 'Hardware Utilization'},
-        {'path': '', 'title': instance.split(':')[0]}
+        {'path': '', 'title': hostname}
       ]
     }) %>
   </section>
@@ -13,7 +13,7 @@
   <section class='content' style="flex-grow:1; width: 100%">
     <iframe id='content-iframe'
       style="display:block; width:100%; height:100%; border:none;"
-      src="/grafana/d/PaiNodeView/pai-node-view?var-node=<%= instance %>">
+      src="/grafana/d/PaiNodeView/pai-node-view?var-node=<%= nodeQuery %>">
     </iframe>
   </section>
 </div>

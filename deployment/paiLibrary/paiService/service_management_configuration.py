@@ -15,8 +15,6 @@
 # DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-import time
-import os
 import tempfile
 from ...confStorage.download import download_configuration
 from ...clusterObjectModel.cluster_object_model import cluster_object_model
@@ -24,22 +22,10 @@ from ..common import directory_handler
 from ..common import file_handler
 
 
-def gengerate_tmp_path():
-    time_in_seconds = str(int(time.time()))
-    sub_directory = "tmp-service-config-{0}".format(time_in_seconds)
-    return os.path.join(tempfile.gettempdir(), sub_directory)
-
-
 def get_cluster_object_model_from_k8s(kube_config_path):
-    tmp_path = gengerate_tmp_path()
-
-    config_get_handler = download_configuration(config_output_path=tmp_path, kube_config_path=kube_config_path)
-    config_get_handler.run()
-
-    objectModelFactoryHandler = cluster_object_model(configuration_path=tmp_path)
-    cluster_object_service = objectModelFactoryHandler.service_config()
-
-    return cluster_object_service
+    with tempfile.TemporaryDirectory(prefix="tmp-service-config-") as tmp_path:
+        download_configuration(config_output_path=tmp_path, kube_config_path=kube_config_path).run()
+        return cluster_object_model(configuration_path=tmp_path).service_config()
 
 
 def get_service_list(cluster_type="yarn"):

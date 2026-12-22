@@ -62,12 +62,11 @@ docker-cache:
 
 
 rest-server:
+  jwt-secret: {{ env['cfg'].get('jwt-secret') | tojson }}
+  default-pai-admin-username: {{ env['cfg'].get('default-pai-admin-username') | tojson }}
+  default-pai-admin-password: {{ env['cfg'].get('default-pai-admin-password') | tojson }}
 #  # launcher type. k8s or yarn
 #  launcher-type: k8s
-  # database admin username
-  default-pai-admin-username: admin
-  # database admin password
-  default-pai-admin-password: admin-password
 
 
 webportal:
@@ -304,12 +303,14 @@ authentication:
 #  threshold: 94
 #  interval: 60
 
-# uncomment following section if you want to customize the port of log-manager
-# log-manager:
+postgresql:
+  passwd: {{ env['cfg'].get('postgresql', {}).get('passwd') | tojson }}
+
+log-manager:
+  admin_password: {{ env['cfg'].get('log-manager', {}).get('admin_password') | tojson }}
+  jwt_secret: {{ env['cfg'].get('log-manager', {}).get('jwt_secret') | tojson }}
 #  port: 9103
 #  admin_name: "admin"
-#  admin_password: "admin"
-#  jwt_secret: "jwt_secret"
 #  token_expired_second: 120
 
 

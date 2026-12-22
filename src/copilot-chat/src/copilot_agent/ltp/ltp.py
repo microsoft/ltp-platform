@@ -11,7 +11,7 @@ import datetime
 from ..utils.logger import logger
 
 from ..config import PROMPT_DIR
-from ..utils.kql_executor import KustoExecutor
+from ..utils.kql_executor import KustoExecutor, localize_dashboard_query
 from ..utils.llmsession import LLMSession
 from ..utils.openpai import execute_openpai_query
 from ..utils.powerbi import LTPReportProcessor
@@ -169,20 +169,15 @@ def query_powerbi(question: str, help_msg):
     """Query PowerBI data."""
 
     query_gen_res, query_gen_status = query_generation_kql(question)
-    logger.info(f'KQL Query generation result: {query_gen_res}, status: {query_gen_status}')
+    logger.info('KQL query generation status: %s', query_gen_status)
     k_cluster = os.environ.get('DATA_SRC_KUSTO_CLUSTER_URL', '')
     k_db = os.environ.get('DATA_SRC_KUSTO_DATABASE_NAME', '')
     k_table = ''
-    if query_gen_status == 0:
+    if query_gen_status == 0 and isinstance(query_gen_res, str) and query_gen_res.strip():
         KQL = KustoExecutor(k_cluster, k_db, k_table)
-        # Replace placeholders
-        query_gen_res = query_gen_res.format(
-            cluster_url=k_cluster,
-            database_name=k_db
-        )
-        response, response_status = KQL.execute_return_data(query_gen_res)
+        query_gen_res = localize_dashboard_query(query_gen_res)
+        response, response_status = KQL.execute_return_data(query_gen_res, dashboard=True)
         response_long = {"query_generated": query_gen_res, "response_from_query_execution": response}
-        logger.info(f'Kusto Query execution result: {response}')
     else:
         response = {}
         response_long = {"query_generated": "query generation failed, please perform manual investigation", "response_from_query_execution": response}

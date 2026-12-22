@@ -57,17 +57,22 @@ class SchemaManager:
         self.alembic_ini = self.service_dir / "alembic.ini"
         self.alembic_dir = Path(__file__).parent / "alembic"
     
+    def _alembic_config(self):
+        cfg = Config(str(self.alembic_ini))
+        # ConfigParser interpolates percent signs; SQLAlchemy needs the original URI.
+        cfg.set_main_option("sqlalchemy.url", self.connection_str.replace("%", "%%"))
+        return cfg
+
     def stamp_head(self):
         """Stamp database with current head revision."""
         try:
-            cfg = Config(str(self.alembic_ini))
-            cfg.set_main_option("sqlalchemy.url", self.connection_str)
+            cfg = self._alembic_config()
             os.environ["POSTGRES_SCHEMA"] = self.schema
             command.stamp(cfg, "head")
             logger.info("✓ Stamped database to head revision")
             return True
         except Exception as e:
-            logger.error(f"✗ Failed to stamp database: {e}")
+            logger.error("Failed to stamp database: %s", type(e).__name__)
             return False
     
     def has_alembic_version(self):
@@ -90,7 +95,7 @@ class SchemaManager:
                 logger.info(f"✓ Connected to PostgreSQL: {version}")
                 return True
         except Exception as e:
-            logger.error(f"✗ Failed to connect to database: {e}")
+            logger.error("Failed to connect to database: %s", type(e).__name__)
             return False
 
     def ensure_schema(self):
@@ -102,14 +107,13 @@ class SchemaManager:
                 logger.info(f"✓ Schema '{self.schema}' ensured")
                 return True
         except Exception as e:
-            logger.error(f"✗ Failed to create schema: {e}")
+            logger.error("Failed to create schema: %s", type(e).__name__)
             return False
 
     def get_current_revision(self):
         """Get current Alembic revision."""
         try:
-            alembic_cfg = Config(str(self.alembic_ini))
-            alembic_cfg.set_main_option("sqlalchemy.url", self.connection_str)
+            alembic_cfg = self._alembic_config()
             
             # Import here to avoid circular imports
             from alembic.script import ScriptDirectory
@@ -132,7 +136,7 @@ class SchemaManager:
             
             return {"current": current_rev, "head": head_rev}
         except Exception as e:
-            logger.warning(f"⚠ Could not get current revision: {e}")
+            logger.warning("Could not get current revision: %s", type(e).__name__)
             return None
 
     def init_schema(self, force=False):
@@ -175,15 +179,14 @@ class SchemaManager:
             logger.info("✓ Tables created")
             
             logger.info("Stamping database to head revision...")
-            self.stamp_head()
+            if not self.stamp_head():
+                return False
             
             logger.info("✓ Schema initialized successfully")
             return True
             
         except Exception as e:
-            logger.error(f"✗ Failed to initialize schema: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.error("Failed to initialize schema: %s", type(e).__name__)
             return False
 
     def upgrade(self, revision="head"):
@@ -196,8 +199,7 @@ class SchemaManager:
         try:
             logger.info(f"Upgrading database to revision: {revision}")
             
-            alembic_cfg = Config(str(self.alembic_ini))
-            alembic_cfg.set_main_option("sqlalchemy.url", self.connection_str)
+            alembic_cfg = self._alembic_config()
             
             # Set schema environment variable for Alembic
             os.environ["POSTGRES_SCHEMA"] = self.schema
@@ -208,9 +210,7 @@ class SchemaManager:
             return True
             
         except Exception as e:
-            logger.error(f"✗ Failed to upgrade database: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.error("Failed to upgrade database: %s", type(e).__name__)
             return False
 
     def downgrade(self, revision):
@@ -223,8 +223,7 @@ class SchemaManager:
         try:
             logger.info(f"Downgrading database to revision: {revision}")
             
-            alembic_cfg = Config(str(self.alembic_ini))
-            alembic_cfg.set_main_option("sqlalchemy.url", self.connection_str)
+            alembic_cfg = self._alembic_config()
             
             os.environ["POSTGRES_SCHEMA"] = self.schema
             
@@ -234,9 +233,7 @@ class SchemaManager:
             return True
             
         except Exception as e:
-            logger.error(f"✗ Failed to downgrade database: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.error("Failed to downgrade database: %s", type(e).__name__)
             return False
 
     def generate_migration(self, message):
@@ -249,8 +246,7 @@ class SchemaManager:
         try:
             logger.info(f"Generating migration: {message}")
             
-            alembic_cfg = Config(str(self.alembic_ini))
-            alembic_cfg.set_main_option("sqlalchemy.url", self.connection_str)
+            alembic_cfg = self._alembic_config()
             
             os.environ["POSTGRES_SCHEMA"] = self.schema
             
@@ -260,16 +256,13 @@ class SchemaManager:
             return True
             
         except Exception as e:
-            logger.error(f"✗ Failed to generate migration: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.error("Failed to generate migration: %s", type(e).__name__)
             return False
 
     def get_migration_history(self):
         """Get migration history."""
         try:
-            alembic_cfg = Config(str(self.alembic_ini))
-            alembic_cfg.set_main_option("sqlalchemy.url", self.connection_str)
+            alembic_cfg = self._alembic_config()
             
             from alembic.script import ScriptDirectory
             from alembic.runtime.migration import MigrationContext
@@ -293,7 +286,7 @@ class SchemaManager:
             return history
             
         except Exception as e:
-            logger.warning(f"⚠ Could not get migration history: {e}")
+            logger.warning("Could not get migration history: %s", type(e).__name__)
             return []
 
     def health_check(self):
@@ -375,7 +368,7 @@ class SchemaManager:
             return checks
             
         except Exception as e:
-            logger.error(f"✗ Health check failed: {e}")
+            logger.error("Health check failed: %s", type(e).__name__)
             return checks
 
 

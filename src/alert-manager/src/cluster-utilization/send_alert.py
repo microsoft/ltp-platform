@@ -12,11 +12,8 @@ import re
 import requests
 import tempfile
 from urllib.parse import urljoin, urlparse
-import urllib3
 import uuid
 
-
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 CLUSTER_QUERY_STRING = "avg(avg_over_time(nvidiasmi_utilization_gpu[7d]))"
 JOB_GPU_PERCENT = 'avg by (job_name) (avg_over_time(task_gpu_percent[7d]))'
@@ -225,7 +222,7 @@ def collect_report_from_lucia(url, token, trace_id):
             "message": f"Please generate a cluster utilization report for OpenPAI. end_time is {end_time}, time_offset is {os.environ.get('LUCIA_TIME_OFFSET')}"
         }
     }
-    resp = requests.post(url, headers=headers, json=payload, verify=False, timeout=1200)
+    resp = requests.post(url, headers=headers, json=payload, timeout=1200)
     resp.raise_for_status()
     result = resp.json()
     # parse the message filed part
@@ -298,7 +295,7 @@ def generate_alerts_from_prometheus():
 
 
 def download_png_files_from_nginx(url, temp_dir):
-    response = requests.get(url, verify=False, timeout=1200)
+    response = requests.get(url, timeout=1200)
     if response.status_code == http.HTTPStatus.OK:
         # Parse the HTML content
         soup = BeautifulSoup(response.text, 'html.parser')
@@ -318,7 +315,7 @@ def download_png_files_from_nginx(url, temp_dir):
 
                 # Download the image
                 try:
-                    file_data = requests.get(file_url, verify=False)
+                    file_data = requests.get(file_url, timeout=1200)
                     if file_data.status_code == http.HTTPStatus.OK:
                         with open(file_path, 'wb') as file:
                             file.write(file_data.content)

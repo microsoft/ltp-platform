@@ -125,7 +125,8 @@ class TestNodeStatusClient:
         mock_kusto_client.execute_command.assert_called_once()
         query = mock_kusto_client.execute_command.call_args[0][0]
         assert TEST_ATTRIBUTE_TABLE in query
-        assert "test_status" in query
+        assert "test_status" not in query
+        assert mock_kusto_client.execute_command.call_args.kwargs["parameters"] == {"p_status": "test_status"}
 
         # Verify result
         assert result == "test_group"
@@ -152,14 +153,31 @@ class TestNodeStatusClient:
         mock_kusto_client.execute_command.assert_called_once()
         query = mock_kusto_client.execute_command.call_args[0][0]
         assert TEST_STATUS_TABLE in query
-        assert test_node in query
-        assert f"Endpoint == '{TEST_ENDPOINT}'" in query
+        parameters = mock_kusto_client.execute_command.call_args.kwargs["parameters"]
+        assert parameters["p_node"] == test_node
+        assert parameters["p_endpoint"] == TEST_ENDPOINT
+        assert parameters["p_time"].endswith("Z")
+        assert all(value not in query for value in parameters.values())
 
         # Verify result
         assert isinstance(result, NodeStatusRecord)
         assert result.Status == NodeStatus.AVAILABLE.value
         assert result.HostName == test_node
         assert result.Endpoint == TEST_ENDPOINT
+
+    def test_current_status_binds_driver_parameters(self, client):
+        driver = object.__new__(KustoManageClient)
+        driver.database = TEST_DATABASE
+        driver.kusto_client = MagicMock()
+        driver.kusto_client.execute_query.return_value.primary_results = []
+        client.kusto_client = driver
+        assert client.get_node_status("node-a") is None
+        database, query, properties = driver.kusto_client.execute_query.call_args.args
+        assert database == TEST_DATABASE
+        assert "node-a" not in query and "Timestamp <=" not in query
+        assert properties.get_parameter("p_node", None) == "node-a"
+        assert properties.get_parameter("p_endpoint", None) == TEST_ENDPOINT
+        assert not properties.has_parameter("p_time")
 
     def test_get_node_status_new(self, client, mock_kusto_client, mock_node):
         """Test get_node_status method for new node"""

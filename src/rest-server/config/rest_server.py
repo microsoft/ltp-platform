@@ -15,20 +15,23 @@
 # DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+import re
+
+
 class RestServer:
 
     def __init__(self, cluster_configuration, service_configuration, default_service_configuration):
         self.cluster_configuration = cluster_configuration
-        self.service_configuration = dict(default_service_configuration,
-                                          **service_configuration)
+        self.service_configuration = dict(default_service_configuration)
+        for field in ('jwt-secret', 'default-pai-admin-username', 'default-pai-admin-password'):
+            self.service_configuration.pop(field, None)
+        self.service_configuration.update(service_configuration)
 
     #### Fist check, ensure all the configured data in cluster_configuration, service_configuration, default_service_configuration is right. And nothing is miss.
     def validation_pre(self):
-        machine_list = self.cluster_configuration['machine-list']
-        if 'default-pai-admin-username' not in self.service_configuration:
-            return False, '"default-pai-admin-username" is required in rest-server'
-        if 'default-pai-admin-password' not in self.service_configuration:
-            return False, '"default-pai-admin-password" is required in rest-server'
+        secret = self.service_configuration.get('jwt-secret')
+        if not isinstance(secret, str) or not secret.strip() or '\x00' in secret:
+            return False, 'rest-server.jwt-secret must be a non-blank string without NUL characters'
         try:
             reservation_time = int(self.service_configuration['debugging-reservation-seconds'])
         except ValueError:
@@ -102,6 +105,17 @@ class RestServer:
 
     #### All service and main module (kubrenetes, machine) is generated. And in this check steps, you could refer to the service object model which you will used in your own service, and check its existence and correctness.
     def validation_post(self, cluster_object_model):
+        settings = cluster_object_model['rest-server']
+        if cluster_object_model['authentication']['OIDC'] is True:
+            settings.pop('default-pai-admin-username', None)
+            settings.pop('default-pai-admin-password', None)
+        else:
+            username = settings.get('default-pai-admin-username')
+            password = settings.get('default-pai-admin-password')
+            if not isinstance(username, str) or not re.fullmatch(r'[a-zA-Z0-9_.-]+', username):
+                return False, 'Basic authentication requires a valid rest-server.default-pai-admin-username'
+            if not isinstance(password, str) or not password.strip() or len(password) < 6 or '\x00' in password:
+                return False, 'Basic authentication requires rest-server.default-pai-admin-password (at least 6 characters)'
         if cluster_object_model['cluster']['common']['cluster-type'] == 'yarn':
             if 'yarn-frameworklauncher' not in cluster_object_model or 'webservice' not in cluster_object_model['yarn-frameworklauncher']:
                 return False, 'yarn-frameworklauncher.webservice is required'

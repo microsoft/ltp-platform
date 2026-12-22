@@ -48,7 +48,7 @@ spec:
         - name: POSTGRES_USER
           value: {{ cluster_cfg["postgresql"]["user"] }}
         - name: POSTGRES_PASSWORD
-          value: {{ cluster_cfg["postgresql"]["passwd"] }}
+          value: {{ cluster_cfg["postgresql"]["passwd"] | replace('$', '$$') | tojson }}
         - name: POSTGRES_DB
           value: {{ cluster_cfg["postgresql"]["db"] }}
         - name: PGDATA
@@ -65,7 +65,7 @@ spec:
         - name: POSTGRES_USER
           value: {{ cluster_cfg["postgresql"]["user"] }}
         - name: PGPASSWORD
-          value: {{ cluster_cfg["postgresql"]["passwd"] }}
+          value: {{ cluster_cfg["postgresql"]["passwd"] | replace('$', '$$') | tojson }}
         - name: POSTGRES_DB
           value: {{ cluster_cfg["postgresql"]["db"] }}
         - name: POSTGRES_PORT

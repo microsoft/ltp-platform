@@ -2,14 +2,18 @@
 # Licensed under the MIT License.
 
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 import time
 import unittest
+
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,7 +36,10 @@ class CiliumPublicationTest(unittest.TestCase):
             '  - image: "registry.azurecr.io/cilium/cilium:v1.20.2-20261008"\n'
             '  - image: "registry.azurecr.io/cilium/operator-generic:v1.20.2-20261008"\n'
             '  - image: "registry.azurecr.io/cilium/cilium-envoy:v1.37.6-123-20261008"\n'
+            '  - image: "registry.azurecr.io/cilium/certgen:v0.4.13-20261009"\n'
+            '  - image: "registry.azurecr.io/cilium/certgen:v0.4.13-20261009"\n'
         )
+        (self.build / "cilium-certgen.common.dockerfile").write_text("ARG CERTGEN_VERSION=v0.4.13\nFROM scratch\n")
         for role in ("agent", "operator", "envoy"):
             variable = "CILIUM_ENVOY_TAG" if role == "envoy" else "CILIUM_VERSION"
             version = "v1.37.6-123-" + "f" * 40 if role == "envoy" else "v1.20.2"
@@ -48,7 +55,7 @@ class CiliumPublicationTest(unittest.TestCase):
         self.images = self.root / "images.json"
         self.images.write_text(json.dumps({
             f"cilium-{role}:latest": "sha256:" + letter * 64
-            for role, letter in (("agent", "a"), ("operator", "b"), ("envoy", "c"))
+            for role, letter in (("agent", "a"), ("operator", "b"), ("envoy", "c"), ("certgen", "e"))
         }))
         self.log = self.root / "commands.jsonl"
         self.bin = self.root / "bin"
@@ -100,13 +107,118 @@ with open(os.environ["COMMANDS"], "a") as log:
     def commands(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
+    def test_four_image_publication_preserves_hubble_settings(self):
+        self.manifest.write_text((ROOT / "contrib/aks/k8s-deploy/cilium.yaml").read_text())
+        result = self.run_helper("-d", "20261201")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(4, sum(command[1] == "push" for command in self.commands()))
+        docs = list(yaml.safe_load_all(self.manifest.read_text()))
+        self.assertNotIn("Secret", [doc["kind"] for doc in docs])
+        resources = {(doc["kind"], doc["metadata"]["name"]): doc for doc in docs}
+        staged = [d for d in docs if d["metadata"].get("labels", {}).get("app.kubernetes.io/name")
+                  == "hubble-certgen"]
+        self.assertCountEqual([d["kind"] for d in staged],
+                              ["ServiceAccount", "Role", "RoleBinding", "ConfigMap", "Job", "CronJob"])
+        self.assertTrue(all(d["metadata"]["namespace"] == "kube-system" for d in staged))
+        bootstrap = resources["Job", "hubble-certgen-bootstrap"]["spec"]["template"]["spec"]
+        renewal = resources["CronJob", "hubble-certgen"]["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        self.assertTrue(bootstrap["hostNetwork"])
+        self.assertIn({"operator": "Exists"}, bootstrap["tolerations"])
+        for pod, generate in ((bootstrap, "true"), (renewal, "false")):
+            container = pod["containers"][0]
+            self.assertRegex(container["image"], r"/certgen:v[\d.]+-\d{8}$")
+            self.assertIn("-20261201", container["image"])
+            self.assertEqual(["/usr/bin/cilium-certgen"], container["command"])
+            security = container["securityContext"]
+            self.assertTrue(security["runAsNonRoot"])
+            self.assertTrue(security["readOnlyRootFilesystem"])
+            self.assertFalse(security["allowPrivilegeEscalation"])
+            self.assertEqual(["ALL"], security["capabilities"]["drop"])
+            self.assertIn("--ca-generate=" + generate, container["args"])
+            self.assertIn("--ca-reuse-secret", container["args"])
+            self.assertIn("--ca-secret-name=hubble-ca-v2", container["args"])
+            self.assertEqual("hubble-certgen", container["envFrom"][0]["configMapRef"]["name"])
+        config = resources["ConfigMap", "cilium-config"]["data"]
+        self.assertEqual("false", config["hubble-disable-tls"])
+        leaf = yaml.safe_load(resources["ConfigMap", "hubble-certgen"]["data"]["CILIUM_CERTGEN_CONFIG"])["certs"][0]
+        self.assertEqual(["*." + config["cluster-name"].replace(".", "-") + ".hubble-grpc.cilium.io"],
+                         leaf["hosts"])
+        agent = resources["DaemonSet", "cilium"]["spec"]["template"]["spec"]
+        volume = next(v for v in agent["volumes"] if v["name"] == "hubble-tls")
+        secret = volume["projected"]["sources"][0]["secret"]
+        self.assertFalse(secret["optional"])
+        self.assertEqual("hubble-server-certs-v2", leaf["name"])
+        self.assertEqual(leaf["name"], secret["name"])
+        self.assertCountEqual(["ca.crt", "tls.key", "tls.crt"], [i["key"] for i in secret["items"]])
+
+    def use_real_manifest(self):
+        text = (ROOT / "contrib/aks/k8s-deploy/cilium.yaml").read_text()
+        # Keep the two test dates distinct even after a unified release.
+        self.manifest.write_text(re.sub(
+            r'(image: "[^"]+/cilium/[^"]+)-\d{8}"',
+            lambda m: m[1] + ('-20261221"' if '/certgen:' in m[1] else '-20261218"'), text))
+        name = "cilium-certgen.common.dockerfile"
+        shutil.copy2(ROOT / "src/cilium/build" / name, self.build / name)
+
+    def test_default_push_replays_both_manifest_dates_and_overrides_all_four(self):
+        self.use_real_manifest()
+        before = self.manifest.read_text()
+        result = self.run_helper("--plan-json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        plan = json.loads(result.stdout)
+        self.assertEqual(["agent", "operator", "envoy", "certgen"],
+                         [item["role"] for item in plan["images"]])
+        targets = [item["destination"] for item in plan["images"]]
+        self.assertEqual(["20261218"] * 3 + ["20261221"], [t.rsplit("-", 1)[1] for t in targets])
+        saved = self.root / "all.json"
+        saved.write_text(result.stdout)
+        result = self.run_helper("--publish-plan", str(saved), input="n\n")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(targets, [cmd[2] for cmd in self.commands() if cmd[1] == "push"])
+        self.assertEqual(before, self.manifest.read_text())
+        result = self.run_helper("-d", "20270101")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, result.stderr.count("Update contrib/"))
+        self.assertEqual(11, self.manifest.read_text().count("-20270101"))
+        pushes = [cmd[2] for cmd in self.commands() if cmd[1] == "push"]
+        self.assertEqual([t.rsplit("-", 1)[0] + "-20270101" for t in targets], pushes[4:])
+
+    def test_default_rejects_conflicting_certgen_dates_before_publication(self):
+        self.use_real_manifest()
+        self.manifest.write_text(self.manifest.read_text().replace("-20261221", "-20261222", 1))
+        result = self.run_helper()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("conflicting image dates", result.stderr)
+        self.assertEqual([], self.commands())
+
+    def test_batch_replaces_three_image_record_and_tracks_certgen(self):
+        tool = self.prepare_batch()
+        progress = self.repo / ".git/ltp-image-tools"
+        progress.mkdir()
+        images = json.loads(self.run_helper("--plan-json").stdout)["images"][:3]
+        identity = hashlib.sha256(json.dumps(images, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        (progress / "cilium-push.json").write_text(json.dumps({
+            "schema_version": 1, "images": images, "publication_identity": identity, "manifest_status": "unchanged"
+        }))
+        for count in (4, 4, 8):
+            if count == 8:
+                images = json.loads(self.images.read_text())
+                images["cilium-certgen:latest"] = "sha256:" + "f" * 64
+                self.images.write_text(json.dumps(images))
+            result = self.run_batch(tool, "push", "-c", str(self.config), input="")
+            self.assertEqual(0, result.returncode, result.stderr)
+            pushes = [cmd[2] for cmd in self.commands() if cmd[1] == "push"]
+            self.assertEqual(count, len(pushes))
+            self.assertEqual(count // 4, sum(cmd[0] == "az" for cmd in self.commands()))
+            self.assertIn("/certgen:", pushes[-1])
+
     def test_default_republication_keeps_manifest_unchanged(self):
         before = self.manifest.read_text()
         output = self.root / "result.json"
         result = self.run_helper("--result-file", str(output), input="")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(before, self.manifest.read_text())
-        self.assertEqual(3, sum(command[1] == "push" for command in self.commands()))
+        self.assertEqual(4, sum(command[1] == "push" for command in self.commands()))
         self.assertIn("manifest references unchanged", result.stderr)
         self.assertNotIn("Update contrib/", result.stderr)
         self.assertEqual("unchanged", json.loads(output.read_text())["manifest_status"])
@@ -141,6 +253,11 @@ spec:
           image: "registry.azurecr.io/cilium/operator-generic:v1.20.2-{date}"
         - name: unrelated-sidecar
           image: "example.invalid/sidecar:v1-20261008"
+---
+kind: List
+items:
+  - image: "registry.azurecr.io/cilium/certgen:v0.4.13-{date}"
+  - image: "registry.azurecr.io/cilium/certgen:v0.4.13-{date}"
 """
         for original_date, target_date in (("20261008", "20261015"),
                                            ("20301231", "20310101")):
@@ -158,7 +275,7 @@ spec:
                     manifest.format(date=target_date), self.manifest.read_text()
                 )
                 self.assertEqual(
-                    6, sum(command[1] == "push" for command in self.commands())
+                    8, sum(command[1] == "push" for command in self.commands())
                 )
 
     def test_publication_does_not_acquire_the_previous_publication_lock(self):
@@ -168,14 +285,14 @@ spec:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             result = self.run_helper()
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(3, sum(command[1] == "push" for command in self.commands()))
+        self.assertEqual(4, sum(command[1] == "push" for command in self.commands()))
 
     def test_preflight_failure_has_no_publication(self):
-        for missing in ("agent", "operator", "envoy"):
+        available = json.loads(self.images.read_text())
+        for missing in ("agent", "operator", "envoy", "certgen"):
             with self.subTest(missing=missing):
-                initial = {f"cilium-{role}:latest": "sha256:" + letter * 64
-                           for role, letter in (("agent", "a"), ("operator", "b"), ("envoy", "c"))
-                           if role != missing}
+                initial = available.copy()
+                del initial[f"cilium-{missing}:latest"]
                 self.images.write_text(json.dumps(initial))
                 self.log.unlink(missing_ok=True)
                 result = self.run_helper()
@@ -212,6 +329,7 @@ spec:
             "agent": "registry.azurecr.io/cilium/cilium:v1.20.2-20261008",
             "operator": "registry.azurecr.io/cilium/operator-generic:v1.20.2-20261008",
             "envoy": "registry.azurecr.io/cilium/cilium-envoy:v1.37.6-123-20261008",
+            "certgen": "registry.azurecr.io/cilium/certgen:v0.4.13-20261009",
         }
         for index, commit in enumerate(("d" * 40, "e" * 40)):
             with self.subTest(commit=commit):
@@ -223,8 +341,7 @@ spec:
                     )
                 self.images.write_text(json.dumps({
                     f"cilium-{role}:latest": "sha256:" + letter * 64
-                    for role, letter in zip(("agent", "operator", "envoy"),
-                                            ("a", "b", "c") if index == 0 else ("d", "e", "f"))
+                    for role, letter in zip(expected, "abcd" if index == 0 else "def0")
                 }))
                 planned = self.run_helper("--plan-json")
                 self.assertEqual(0, planned.returncode, planned.stderr)
@@ -239,22 +356,22 @@ spec:
                 self.assertEqual(before, self.manifest.read_text())
                 self.assertEqual("unchanged", json.loads(output.read_text())["manifest_status"])
         tagged = [command for command in self.commands() if command[1] == "tag"]
-        self.assertEqual(6, len(tagged))
-        self.assertEqual([image[3] for image in tagged[:3]],
-                         [image[3] for image in tagged[3:]])
-        self.assertNotEqual([image[2] for image in tagged[:3]],
-                            [image[2] for image in tagged[3:]])
-        self.assertEqual(6, sum(command[1] == "push" for command in self.commands()))
+        self.assertEqual(8, len(tagged))
+        self.assertEqual([image[3] for image in tagged[:4]],
+                         [image[3] for image in tagged[4:]])
+        self.assertNotEqual([image[2] for image in tagged[:4]],
+                            [image[2] for image in tagged[4:]])
+        self.assertEqual(8, sum(command[1] == "push" for command in self.commands()))
 
     def test_explicit_date_updates_every_occurrence_and_result(self):
         output = self.root / "result.json"
         result = self.run_helper("-d", "20261014", "--result-file", str(output), input="Y\n")
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(4, self.manifest.read_text().count("-20261014"))
+        self.assertEqual(6, self.manifest.read_text().count("-20261014"))
         self.assertTrue(self.manifest.read_text().startswith("# preserved comment"))
         record = json.loads(output.read_text())
         self.assertEqual("changed", record["manifest_status"])
-        self.assertEqual(3, len(record["images"]))
+        self.assertEqual(4, len(record["images"]))
 
     def test_declining_manifest_update_records_publication_without_writing(self):
         before = self.manifest.read_text()
@@ -267,7 +384,7 @@ spec:
                 self.assertIn("Update contrib/aks/k8s-deploy/cilium.yaml? [y/N]", result.stderr)
                 self.assertIn("manifest update declined", result.stderr)
                 self.assertEqual("skipped", json.loads(output.read_text())["manifest_status"])
-        self.assertEqual(9, sum(command[1] == "push" for command in self.commands()))
+        self.assertEqual(12, sum(command[1] == "push" for command in self.commands()))
 
     def test_missing_or_invalid_confirmation_does_not_write_manifest_or_result(self):
         before = self.manifest.read_text()
@@ -280,7 +397,7 @@ spec:
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertEqual(before, self.manifest.read_text())
                 self.assertFalse(output.exists())
-        self.assertEqual(6, sum(command[1] == "push" for command in self.commands()))
+        self.assertEqual(8, sum(command[1] == "push" for command in self.commands()))
 
     def test_edit_while_awaiting_confirmation_is_not_overwritten(self):
         output = self.root / "result.json"
@@ -322,7 +439,8 @@ spec:
     def test_push_failure_does_not_edit_manifest_or_write_result(self):
         before = self.manifest.read_text()
         output = self.root / "result.json"
-        result = self.run_helper("--result-file", str(output), FAIL_PUSH="operator-generic")
+        result = self.run_helper("-d", "20261014", "--result-file", str(output), FAIL_PUSH="/certgen:")
+        self.assertNotIn("Update contrib/", result.stderr)
         self.assertNotEqual(0, result.returncode)
         self.assertEqual(before, self.manifest.read_text())
         self.assertFalse(output.exists())
@@ -408,7 +526,7 @@ if os.environ.get("BLOCK_BATCH_PHASE") == sys.argv[1]:
             (progress / name).write_text("preserve historical progress\n")
         before = {path.name: path.read_bytes() for path in progress.iterdir()}
         for action in ("build", "push", "all"):
-            for skip, count in (([], 4), (["--skip-cilium"], 1)):
+            for skip, count in (([], 5), (["--skip-cilium"], 1)):
                 for start in (str(count + 1), "18446744073709551617"):
                     with self.subTest(action=action, skip=skip, start=start):
                         result = self.run_batch(tool, action, "-c", str(self.config),
@@ -424,7 +542,7 @@ if os.environ.get("BLOCK_BATCH_PHASE") == sys.argv[1]:
         demo = self.repo / "src/demo/build"
         demo.mkdir(parents=True)
         (demo / "demo.common.dockerfile").write_text("FROM scratch\n")
-        for skip, start, expected in (([], "1", 4), ([], "4", 1), (["--skip-cilium"], "1", 1)):
+        for skip, start, expected in (([], "1", 5), ([], "5", 1), (["--skip-cilium"], "1", 1)):
             with self.subTest(skip=skip, start=start):
                 self.log.unlink(missing_ok=True)
                 result = self.run_batch(tool, "build", "-c", str(self.config), "--from", start, *skip)
@@ -449,11 +567,11 @@ if os.environ.get("BLOCK_BATCH_PHASE") == sys.argv[1]:
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("[SKIP] Cilium group", result.stdout)
         self.assertIn("manifest update was previously declined", result.stderr)
-        self.assertEqual(3, sum(command[:2] == ["docker", "push"] for command in self.commands()))
+        self.assertEqual(4, sum(command[:2] == ["docker", "push"] for command in self.commands()))
         result = self.run_batch(tool, *options, "--from", "1")
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(6, sum(command[:2] == ["docker", "push"] for command in self.commands()))
-        self.assertEqual(4, self.manifest.read_text().count("-20261014"))
+        self.assertEqual(8, sum(command[:2] == ["docker", "push"] for command in self.commands()))
+        self.assertEqual(6, self.manifest.read_text().count("-20261014"))
         self.assertEqual("changed", json.loads(saved.read_text())["manifest_status"])
 
     def test_batch_missing_confirmation_does_not_record_completion(self):
@@ -463,7 +581,7 @@ if os.environ.get("BLOCK_BATCH_PHASE") == sys.argv[1]:
         self.assertNotEqual(0, result.returncode)
         self.assertIn("No confirmation input available", result.stderr)
         self.assertFalse((self.repo / ".git/ltp-image-tools/cilium-push.json").exists())
-        self.assertEqual(3, sum(command[1] == "push" for command in self.commands()))
+        self.assertEqual(4, sum(command[1] == "push" for command in self.commands()))
 
     def test_batch_concurrent_invocations_are_not_locked(self):
         tool = self.prepare_batch()
@@ -524,8 +642,8 @@ if os.environ.get("BLOCK_BATCH_PHASE") == sys.argv[1]:
 
     def test_batch_completion_tracks_destination_and_content(self):
         tool = self.prepare_batch()
-        for expected_pushes, date, change in ((3, None, False), (3, None, False),
-                                              (6, None, True), (9, "20261014", False)):
+        for expected_pushes, date, change in ((4, None, False), (4, None, False),
+                                              (8, None, True), (12, "20261014", False)):
             if change:
                 images = json.loads(self.images.read_text())
                 images["cilium-agent:latest"] = "sha256:" + "d" * 64
@@ -535,7 +653,7 @@ if os.environ.get("BLOCK_BATCH_PHASE") == sys.argv[1]:
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertEqual(expected_pushes, sum(command[1] == "push" for command in self.commands()))
         record = json.loads((self.repo / ".git/ltp-image-tools/cilium-push.json").read_text())
-        self.assertEqual(3, len(record["images"]))
+        self.assertEqual(4, len(record["images"]))
 
     def test_batch_rejects_corrupt_group_state_and_ignores_legacy_completion(self):
         tool = self.prepare_batch()
@@ -545,12 +663,12 @@ if os.environ.get("BLOCK_BATCH_PHASE") == sys.argv[1]:
             "\n".join(f"cilium/cilium-{role}" for role in ("agent", "operator", "envoy")) + "\n")
         result = self.run_batch(tool, "push", "-c", str(self.config))
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(3, sum(command[1] == "push" for command in self.commands()))
+        self.assertEqual(4, sum(command[1] == "push" for command in self.commands()))
         (progress / "cilium-push.json").write_text("[]")
         result = self.run_batch(tool, "push", "-c", str(self.config))
         self.assertNotEqual(0, result.returncode)
         self.assertNotIn("Traceback", result.stderr)
-        self.assertEqual(3, sum(command[1] == "push" for command in self.commands()))
+        self.assertEqual(4, sum(command[1] == "push" for command in self.commands()))
 
 
 if __name__ == "__main__":

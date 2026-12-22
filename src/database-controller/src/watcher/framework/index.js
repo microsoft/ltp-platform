@@ -3,7 +3,7 @@
 
 require('module-alias/register');
 require('dotenv').config();
-const fetch = require('node-fetch');
+const postWatchEvent = require('@dbc/common/post-watch-event');
 const AsyncLock = require('async-lock');
 const { default: PQueue } = require('p-queue');
 require('@dbc/common/init');
@@ -21,18 +21,7 @@ const lock = new AsyncLock({ maxPending: Number.MAX_SAFE_INTEGER });
 const queue = new PQueue({ concurrency: config.maxRpcConcurrency });
 
 async function synchronizeFramework(eventType, apiObject) {
-  const res = await fetch(
-    `${config.writeMergerUrl}/api/v1/watchEvents/${eventType}`,
-    {
-      method: 'POST',
-      body: JSON.stringify(apiObject),
-      headers: { 'Content-Type': 'application/json' },
-      timeout: config.writeMergerConnectionTimeoutSecond * 1000,
-    },
-  );
-  if (!res.ok) {
-    throw new Error(`Request returns a ${res.status} error.`);
-  }
+  await postWatchEvent(config, eventType, JSON.stringify(apiObject));
 }
 
 const eventHandler = (eventType, apiObject) => {

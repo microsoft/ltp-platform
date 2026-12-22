@@ -77,6 +77,11 @@ elif args == ["get", "deployment,statefulset,daemonset", "-A", "-o", "json"]:
     if os.environ.get("DISCOVERY_ERROR"):
         sys.exit(9)
     print(json.dumps({"items": state["resources"]}))
+elif args[0] == "wait":
+    assert args[1:5] == ["-n", "kube-system", "--for=condition=complete", "job/hubble-certgen-bootstrap"]
+    assert args[5].startswith("--timeout=")
+    if os.environ.get("FAIL_CERTGEN"):
+        sys.exit(8)
 elif args[0] in ("delete", "apply"):
     action = args[0]
     record("cilium", action)
@@ -231,6 +236,19 @@ class ServiceRecoveryTest(unittest.TestCase):
         self.assertEqual(*self.state()["manifests"])
         self.assertIn(["device-plugin", "delete", "Y\ntest\n"], self.state()["confirmations"])
         self.assertIn(["device-plugin", "start", "test\n"], self.state()["confirmations"])
+
+    def test_certgen_failure_blocks_services_and_resume_only_retries_wait(self):
+        self.args.cilium = True
+        self.updater.manifest.parent.mkdir(parents=True)
+        self.updater.manifest.write_text("fixed manifest")
+        with patch.dict(os.environ, FAIL_CERTGEN="1"):
+            with self.assertRaisesRegex(tool.CommandError, "exit 8"):
+                self.updater.run()
+        self.assertEqual([["cilium", "delete"], ["cilium", "apply"]], self.state()["mutations"])
+        self.args.cilium = None
+        tool.Updater(self.root, self.args, self.directory).run()
+        self.assertEqual(2, sum(c[:2] == ["kubectl", "wait"] for c in self.calls_made()))
+        self.assertEqual(2, sum(m[0] == "cilium" for m in self.state()["mutations"]))
 
     def test_cilium_apply_failure_does_not_repeat_successful_delete_on_resume(self):
         self.args.cilium = True

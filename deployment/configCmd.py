@@ -140,7 +140,7 @@ class ConfigCmd():
         generate_parser.set_defaults(handler=self.generate_configuration)
 
         # ./paictl.py config push ...
-        push_parser = conf_parser.add_parser("push", description="Push configuration to kubernetes cluster as configmap.", formatter_class=argparse.RawDescriptionHelpFormatter)
+        push_parser = conf_parser.add_parser("push", description="Save configuration in a Secret and publish a limited layout ConfigMap.", formatter_class=argparse.RawDescriptionHelpFormatter)
         mutually_update_option = push_parser.add_mutually_exclusive_group()
         mutually_update_option.add_argument("-p", "--cluster-conf-path", dest="cluster_conf_path", default=None, help="the path of directory which stores the cluster configuration.")
         mutually_update_option.add_argument("-e", "--external-storage-conf-path", dest="external_storage_conf_path",  default=None, help="the path of external storage configuration.")

@@ -22,6 +22,9 @@ const authnConfig = require('@pai/config/authn');
 let userSecretConfig = {};
 
 if (authnConfig.authnMethod !== 'OIDC') {
+  if (!process.env.DEFAULT_PAI_ADMIN_PASSWORD?.trim()) {
+    throw new Error('Basic authentication requires DEFAULT_PAI_ADMIN_PASSWORD');
+  }
   userSecretConfig = {
     paiUserNameSpace: 'pai-user',
     adminName: process.env.DEFAULT_PAI_ADMIN_USERNAME,

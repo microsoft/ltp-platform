@@ -232,6 +232,7 @@ const defineLoginCompatibilityTests = (credentialType) => {
             resolve({
               status: res.statusCode,
               location: res.headers.location,
+              cookies: res.headers['set-cookie'],
               body: (res.headers['content-type'] || '').includes(
                 'application/json',
               )
@@ -244,6 +245,18 @@ const defineLoginCompatibilityTests = (credentialType) => {
       req.on('error', reject);
       req.end(data);
     });
+
+  const completeLogin = async (version, from = '') => {
+    const query = new URLSearchParams({ from });
+    const login = await request('GET', `/api/${version}/authn/oidc/login?${query}`);
+    const state = new URL(login.location).searchParams.get('state');
+    return request(
+      'POST',
+      `/api/${version}/authn/oidc/return`,
+      { code: 'test-code', state },
+      { Cookie: login.cookies[0].split(';')[0] },
+    );
+  };
 
   const mockExchange = (username = 'alice') =>
     nock('https://idp.example')
@@ -377,6 +390,7 @@ const defineLoginCompatibilityTests = (credentialType) => {
     const { handleCallbackError } = reloadModule('@pai/middlewares/oidc');
 
     const app = express();
+    app.use(require('cookie-parser')());
     app.use(express.urlencoded({ extended: true }));
     app.use('/api/v1/authn', router);
     app.use('/api/v2/authn', router);
@@ -474,10 +488,10 @@ const defineLoginCompatibilityTests = (credentialType) => {
         authorization.searchParams.get('response_mode'),
         'form_post',
       );
-      assert.deepStrictEqual(
-        JSON.parse(authorization.searchParams.get('state')),
-        { redirect: completion },
-      );
+      const state = JSON.parse(authorization.searchParams.get('state'));
+      assert.strictEqual(state.redirect, completion);
+      assert.match(state.nonce, /^[a-f0-9]{64}$/);
+      assert.match(response.cookies[0], /HttpOnly; Secure; SameSite=None/);
     });
 
     it(`${version}: preserves explicit portal completion and job navigation`, async () => {
@@ -493,7 +507,8 @@ const defineLoginCompatibilityTests = (credentialType) => {
       const state = JSON.parse(
         new URL(response.location).searchParams.get('state'),
       );
-      assert.deepStrictEqual(state, { redirect: completion, from: jobPage });
+      assert.strictEqual(state.redirect, completion);
+      assert.strictEqual(state.from, jobPage);
     });
 
     for (const query of [
@@ -515,14 +530,8 @@ const defineLoginCompatibilityTests = (credentialType) => {
     for (const username of ['alice', 'admin']) {
       it(`${version}: preserves ${username} login token and portal response fields`, async () => {
         const exchange = mockExchange(username);
-        const response = await request(
-          'POST',
-          `/api/${version}/authn/oidc/return`,
-          {
-            code: 'test-code',
-            state: JSON.stringify({ redirect: completion, from: jobPage }),
-          },
-        );
+        const response = await completeLogin(version, jobPage);
+        assert.match(response.cookies[0], /Expires=Thu, 01 Jan 1970/);
         assert.strictEqual(response.status, 302);
         const destination = new URL(response.location);
         assert.strictEqual(
@@ -617,14 +626,7 @@ const defineLoginCompatibilityTests = (credentialType) => {
 
     it(`${version}: preserves no-group failure without issuing a token`, async () => {
       mockExchange('forbidden');
-      const response = await request(
-        'POST',
-        `/api/${version}/authn/oidc/return`,
-        {
-          code: 'test-code',
-          state: JSON.stringify({ redirect: completion }),
-        },
-      );
+      const response = await completeLogin(version);
       assert.deepStrictEqual(tokenCalls, []);
       if (version === 'v1') {
         assert.strictEqual(response.status, 302);
@@ -648,14 +650,7 @@ const defineLoginCompatibilityTests = (credentialType) => {
       nock('https://idp.example')
         .post('/token')
         .reply(400, { error: 'invalid_grant' });
-      const response = await request(
-        'POST',
-        `/api/${version}/authn/oidc/return`,
-        {
-          code: 'test-code',
-          state: JSON.stringify({ redirect: completion }),
-        },
-      );
+      const response = await completeLogin(version);
       assert.deepStrictEqual(tokenCalls, []);
       if (version === 'v1') {
         assert.strictEqual(response.status, 302);
@@ -669,14 +664,7 @@ const defineLoginCompatibilityTests = (credentialType) => {
     if (credentialType === 'managedIdentity') {
       it(`${version}: does not issue a cluster token or contact the IdP when IMDS fails`, async () => {
         identityFailure = new Error('IMDS unavailable');
-        const response = await request(
-          'POST',
-          `/api/${version}/authn/oidc/return`,
-          {
-            code: 'test-code',
-            state: JSON.stringify({ redirect: completion }),
-          },
-        );
+        const response = await completeLogin(version);
         assert.deepStrictEqual(tokenCalls, []);
         if (version === 'v1') {
           assert.strictEqual(response.status, 302);

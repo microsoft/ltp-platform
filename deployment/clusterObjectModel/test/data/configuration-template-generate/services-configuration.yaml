@@ -106,5 +106,5 @@ pylon:
 hivedscheduler:
   config: |
     physicalCluster: none
-    virtualClusters: none
+    virtualClusters: {}
 

@@ -205,9 +205,10 @@ try:
         raise ValueError("Invalid helper publication plan shape")
     images = plan["images"]
     identity = hashlib.sha256(json.dumps(images, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    if (plan["schema_version"] != 1 or len(images) != 3
+    roles = {"agent", "operator", "envoy", "certgen"}
+    if (plan["schema_version"] != 1 or len(images) != len(roles)
             or any(not isinstance(item, dict) for item in images)
-            or {item["role"] for item in images} != {"agent", "operator", "envoy"}
+            or {item["role"] for item in images} != roles
             or plan["publication_identity"] != identity):
         raise ValueError("Invalid helper publication plan")
     if mode == "check":

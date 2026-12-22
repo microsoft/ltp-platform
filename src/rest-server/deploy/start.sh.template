@@ -19,6 +19,7 @@
 
 pushd $(dirname "$0") > /dev/null
 
+PYTHONPATH="../../../deployment" python -m k8sPaiLibrary.maintaintool.write_merger_secret || exit $?
 /bin/bash configmap-create.sh
 
 /bin/bash secret-create.sh

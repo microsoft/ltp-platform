@@ -39,8 +39,9 @@ cluster:
     secret-name: pai-secret
 
 rest-server:
-  default-pai-admin-username: {{ cfg["openpai_config"]["admin_account"] | default("openpai") }}
-  default-pai-admin-password: {{ cfg["openpai_config"]["admin_password"] | default("openpai1234") }}
+  jwt-secret: {{ cfg["openpai_config"]["jwt_secret"] | tojson }}
+  default-pai-admin-username: {{ cfg["openpai_config"]["admin_account"] | tojson }}
+  default-pai-admin-password: {{ cfg["openpai_config"]["admin_password"] | tojson }}
 
 webportal:
   server-port: 9286
@@ -48,7 +49,12 @@ webportal:
 internal-storage:
   enable: true
 
+log-manager:
+  admin_password: {{ cfg["openpai_config"]["log_manager_password"] | tojson }}
+  jwt_secret: {{ cfg["openpai_config"]["log_manager_jwt_secret"] | tojson }}
+
 postgresql:
+  passwd: {{ cfg["openpai_config"]["postgresql_password"] | tojson }}
   enable: true
 
 # If you want to customize the scheduling config, such add more virtual clusters or more gpu types, check:

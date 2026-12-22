@@ -42,7 +42,7 @@ spec:
             echo "PostgreSQL is ready!"
         env:
         - name: PGPASSWORD
-          value: "{{ cluster_cfg['postgresql']['passwd'] }}"
+          value: {{ cluster_cfg['postgresql']['passwd'] | replace('$', '$$') | tojson }}
       containers:
       - name: schema-sync
         image: {{ cluster_cfg["cluster"]["docker-registry"]["prefix"] }}postgresql-sdk:{{ cluster_cfg["cluster"]["docker-registry"]["tag"] }}
@@ -54,7 +54,7 @@ spec:
             python /app/src/schema_manager.py sync && python /app/src/schema_manager.py check
         env:
         - name: POSTGRES_CONNECTION_STR
-          value: "postgresql://{{ cluster_cfg['postgresql']['user'] }}:{{ cluster_cfg['postgresql']['passwd'] }}@{{ cluster_cfg['postgresql']['host'] }}:{{ cluster_cfg['postgresql']['port'] }}/{{ cluster_cfg['postgresql']['db'] }}"
+          value: {{ cluster_cfg['postgresql']['connection-str'] | tojson }}
         - name: POSTGRES_SCHEMA
           value: "{{ cluster_cfg['postgresql-sdk']['schema-name'] }}"
 {%- if cluster_cfg["cluster"]["docker-registry"]["secret-name"] %}

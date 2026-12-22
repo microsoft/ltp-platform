@@ -12,7 +12,11 @@
 
 <body itemscope="" itemtype="http://schema.org/EmailMessage"
     style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; box-sizing: border-box; font-size: 16px; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: none; height: 100%; line-height: 1.6em; width: 100% !important; background-color: #f6f6f6; margin: 0; padding: 0;">
-    <%- alerts[0].annotations.description %>
+    <% if (typeof renderReport === 'function') { %>
+        <%- renderReport(alerts[0].annotations.description) %>
+    <% } else { %>
+        <%= alerts[0].annotations.description %>
+    <% } %>
 </body>
 
 </html>

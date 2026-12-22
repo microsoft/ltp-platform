@@ -194,6 +194,13 @@ This category involves questions about metadata associated with jobs, such as ru
 
 #### Dashboard
 
+Dashboard queries run against the configured data-source cluster and database
+using the service identity in production, not the caller's Kusto identity.
+Grant that identity read access only to data intended for all authorized
+Dashboard users. The read-only query endpoint and restrictions on remote
+entities, external data/tables and sandbox execution do not enforce per-user
+row or table permissions.
+
 These questions focus on evaluating and monitoring cluster availability and reliability by analyzing aggregated performance metrics displayed on the dashboard.
 
 | id | question | solution

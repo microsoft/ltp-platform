@@ -40,6 +40,7 @@ process.env.REST_SERVER_URI = 'http://restserver.test.pai.9186';
 process.env.SQL_CONNECTION_STR = 'postgres://localhost:5432/openpai';
 process.env.SQL_MAX_CONNECTION = 10;
 process.env.WRITE_MERGER_URL = 'http://localhost';
+process.env.WRITE_MERGER_TOKEN = require('crypto').randomBytes(32).toString('hex');
 process.env.DEFAULT_COMPUTING_DEVICE_TYPE = 'nvidia.com/gpu';
 process.env.HIVED_COMPUTING_DEVICE_ENVS = 'NVIDIA_VISIBLE_DEVICES,HIVED_VISIBLE_DEVICES';
 process.env.ALERT_MANAGER_URL = 'http://localhost/alert-manager';

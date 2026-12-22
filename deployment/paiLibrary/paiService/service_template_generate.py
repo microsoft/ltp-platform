@@ -111,9 +111,9 @@ class service_template_generate:
             template_data = file_handler.read_template(template_path)
             try:
                 generated_template = template_handler.generate_from_template_dict(template_data, service_conf_dict)
-            except Exception as e:
-                self.logger.exception("failed to generate template file from %s with dict %s", template_path, service_conf_dict)
-                raise e
+            except Exception:
+                self.logger.error("Failed to generate template file from %s", template_path)
+                raise
 
             # judge whether it's a service deploy file
             if "deploy-rules" in self.service_conf and template_file.find("yaml") >= 0 and template_file.find("delete") == -1:

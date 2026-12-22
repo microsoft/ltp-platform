@@ -112,6 +112,57 @@ cd /pai
 
 If the command prints your cluster id, you can confirm the `paictl` tool works fine.
 
+Before upgrading, keep a protected backup and upgrade all `paictl` clients together.
+In private `services-configuration.yaml`, explicitly supply the existing
+`rest-server.jwt-secret`, `log-manager.admin_password`, `log-manager.jwt_secret`
+and `postgresql.passwd`. Basic also requires `rest-server.default-pai-admin-username`
+and `rest-server.default-pai-admin-password`; omit both for OIDC. Recover previously
+implicit values from a trusted source before redeploying; changing the PostgreSQL
+configuration alone does not rotate an existing database password.
+
+`config push` no longer converts historical Hadoop/YARN service files or creates
+`services-configuration.yaml.old`. Supply a modern service configuration. An
+omitted `cluster.common.cluster-type` defaults to `k8s` in memory; explicit
+values are preserved for validation. Existing local backups are left untouched.
+
+`config push` stores the complete configuration (excluding `.old` backups, at
+most 1 MiB total UTF-8 data) in the `default/pai-configuration` Secret. Enable
+etcd encryption at rest for Secrets and protect backups; base64 is not encryption.
+Restrict Secret access and permission to create Pods in this namespace. The
+operator needs `get` on the Secret for pulls and service generation, plus `get`
+on the same-name ConfigMap for legacy reads. Push requires `get`, `create` and
+`update` on both resources in addition to existing cluster ID/version permissions.
+Scope reads and updates by resource name; Kubernetes cannot restrict `create`
+by resource name via RBAC. Neither service needs access to the full Secret.
+
+Only when the Secret is absent can a pull read an old full ConfigMap. Pull into
+a private directory, add any missing explicit credentials and push. The first
+push saves the Secret before replacing the ConfigMap with only `layout.yaml`
+(node name, host IP, machine type and computing device type/count). Service-only
+and node updates preserve other files. If projection fails, the old plaintext
+may remain: correct permissions or conflicts, pull the saved Secret and retry
+the push before redeploying. If only a projected ConfigMap remains, restore
+the Secret from backup. Never use older clients to push after migration.
+Verify a fresh pull and rotate previously exposed credentials separately.
+
+Migrate **before stopping services**: both `service stop` and `service start`
+load the cluster configuration. From a private checkout, set `umask 077`, run
+`./paictl.py config pull -o "$PRIVATE_DIR"`, edit the four settings above in
+the protected copy, then run `./paictl.py config push -m service -p "$PRIVATE_DIR"`.
+This mode requires `config.yaml`, `layout.yaml` and `services-configuration.yaml`.
+Pull into a second private directory and verify the round trip without printing
+values. Keep generated manifests and configuration outside source control.
+
+The configuration Secret is not a workload environment Secret. Standard
+templates take string values, not `secretKeyRef` objects, and render environment
+values into workload manifests. They do not import credentials from running Pods
+or preserve manual overrides. If your deployment uses per-workload Secrets,
+retain the protected rendering step that substitutes `env[].valueFrom.secretKeyRef`
+for `env[].value` before applying manifests. Reference a key containing the full
+connection URI for database clients, not just the password. Verify these references
+and any cluster-specific overrides before stopping services; do not mount the full
+configuration Secret into application Pods.
+
 Here are some basic usage examples of `paictl`:
 
 ```bash

@@ -19,6 +19,9 @@
 import os
 import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import yaml
 import logging
 import logging.config
@@ -52,6 +55,22 @@ class TestClusterObjectModel(unittest.TestCase):
             logging.getLogger()
 
 
+
+    def test_service_cluster_type_defaults_only_when_missing(self):
+        with TemporaryDirectory() as directory:
+            Path(directory, "layout.yaml").write_text("machine-list: []\n")
+            path = Path(directory, "services-configuration.yaml")
+            model = cluster_object_model.cluster_object_model(directory)
+            for cluster, expected in [({}, "k8s"), ({"cluster": {}}, "k8s"),
+                                      ({"cluster": {"common": {"cluster-id": "test"}}}, "k8s"),
+                                      ({"cluster": {"common": {"cluster-type": "explicit"}}}, "explicit")]:
+                settings = {**cluster, "rest-server": {"server-port": 9186}}
+                path.write_text(yaml.safe_dump(settings))
+                with self.subTest(cluster=cluster), patch.object(model, "get_service_model_list", return_value=["cluster"]), \
+                        patch.object(model, "load_config", side_effect=lambda parsers: parsers):
+                    parser = model.service_config()["cluster"]
+                    self.assertEqual(parser.service_configuration["common"]["cluster-type"], expected)
+                    self.assertEqual(yaml.safe_load(path.read_text()), settings)
 
     def test_cluster_object_model_cfg_no_overwrite(self):
 

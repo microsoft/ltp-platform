@@ -45,10 +45,10 @@ cluster:
     secret-name: pai-secret
 
 rest-server:
-  # database admin username
-  default-pai-admin-username: admin
-  # database admin password
-  default-pai-admin-password: admin-password
+  # Supply private values before deployment. Omit the two admin fields for OIDC.
+  jwt-secret:
+  default-pai-admin-username:
+  default-pai-admin-password:
 
 
 # uncomment following section if you want to customize the port of web portal
@@ -140,12 +140,14 @@ rest-server:
 #  threshold: 94
 #  interval: 60
 
-# uncomment following section if you want to customize the port of log-manager
-# log-manager:
+postgresql:
+  passwd:
+
+log-manager:
+  admin_password:
+  jwt_secret:
 #  port: 9103
 #  admin_name: "admin"
-#  admin_password: "admin"
-#  jwt_secret: "jwt_secret"
 #  token_expired_second: 120
 
 # uncomment following section if you want to customize the port of storage-manager

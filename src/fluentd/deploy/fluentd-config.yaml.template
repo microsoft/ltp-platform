@@ -128,7 +128,7 @@ data:
         host {{ cluster_cfg['postgresql']['host'] }}
         port {{ cluster_cfg['postgresql']['port'] }}
         user {{ cluster_cfg['postgresql']['user'] }}
-        password {{ cluster_cfg['postgresql']['passwd'] }}
+        password "#{ENV.fetch('POSTGRES_PASSWORD')}"
         database {{ cluster_cfg['postgresql']['db'] }}
         <buffer>
           @type memory

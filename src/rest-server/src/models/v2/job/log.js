@@ -16,6 +16,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 const axios = require('axios');
+const { isIPv4 } = require('net');
 const {
   BlobServiceClient,
   StorageSharedKeyCredential,
@@ -29,26 +30,16 @@ const task = require('@pai/models/v2/task');
 const createError = require('@pai/utils/error');
 const { encodeName } = require('@pai/models/v2/utils/name');
 const paiConfig = require('@pai/config/paiConfig');
+const kubernetes = require('@pai/models/kubernetes/kubernetes');
+const { getStorageUrl, isLogName } = require('@pai/utils/logStorage');
 
 const logServer = launcherConfig.logServer;
-
-const constructLogManagerPrefix = (nodeIp) => {
-  return `http://${nodeIp}:${launcherConfig.logManagerPort}/api/v1`;
-};
 
 const NoTaskLogErr = createError(
   'Not Found',
   'NoTaskLogError',
   `Log of task is not found.`,
 );
-
-const loginLogManager = async (nodeIp, username, password) => {
-  const prefix = constructLogManagerPrefix(nodeIp);
-  return axios.post(`${prefix}/tokens`, {
-    username: username,
-    password: password,
-  });
-};
 
 const getLogListFromLogManager = async (
   frameworkName,
@@ -76,19 +67,49 @@ const getLogListFromLogManager = async (
     throw NoTaskLogErr;
   }
 
-  const nodeIp = taskStatus.containerIp || paiConfig.machineList.find(machine => machine.nodename === taskStatus.containerNodeName).hostip;
-
-  if (!nodeIp) {
+  const machine =
+    taskStatus.containerNodeName &&
+    (paiConfig.machineList || []).find(
+      (item) => item.nodename === taskStatus.containerNodeName,
+    );
+  const nodeIp = taskStatus.containerIp || (machine && machine.hostip);
+  const port = launcherConfig.logManagerPort;
+  if (
+    typeof nodeIp !== 'string' ||
+    !isIPv4(nodeIp) ||
+    !/^[1-9]\d{0,4}$/.test(port) ||
+    Number(port) > 65535
+  ) {
     logger.error(`Failed to retrieve the node ip of task`);
     throw NoTaskLogErr;
   }
 
+  // The layout may omit autoscaled nodes or use a separate SSH address.
+  if (machine?.hostip !== nodeIp) {
+    const nodes = await kubernetes.getNodes();
+    const known = nodes.items.some(
+      (node) =>
+        (!taskStatus.containerNodeName ||
+          node.metadata.name === taskStatus.containerNodeName) &&
+        node.status.addresses?.some(
+          ({ type, address }) => type === 'InternalIP' && address === nodeIp,
+        ),
+    );
+    if (!known) {
+      logger.error('Task log address does not match a cluster node');
+      throw NoTaskLogErr;
+    }
+  }
   const podUid = taskStatus.containerId;
 
-  let res = await loginLogManager(nodeIp, adminName, adminPassword);
+  const prefix = `http://${nodeIp}:${port}/api/v1`;
+  let res = await axios.post(
+    `${prefix}/tokens`,
+    { username: adminName, password: adminPassword },
+    { maxRedirects: 0 },
+  );
   const token = res.data.token;
 
-  const prefix = constructLogManagerPrefix(nodeIp);
   try {
     const params = {
       token: token,
@@ -99,6 +120,7 @@ const getLogListFromLogManager = async (
     params['pod-uid'] = podUid;
     res = await axios.get(`${prefix}/logs`, {
       params: params,
+      maxRedirects: 0,
     });
   } catch (err) {
     if (err.response && err.response.status === 404) {
@@ -109,7 +131,7 @@ const getLogListFromLogManager = async (
   const logList = res.data;
 
   const ret = { locations: [] };
-  const urlPrefix = `/log-manager/${nodeIp}:${launcherConfig.logManagerPort}`;
+  const urlPrefix = `/log-manager/${nodeIp}:${port}`;
   const urlSuffix = tailMode === 'true' ? '&tail-mode=true' : '';
   for (const key in logList) {
     ret.locations.push({
@@ -152,10 +174,7 @@ const getLogListFromAzureStorage = async (
     account,
     accountKey,
   );
-  const blobServiceClient = new BlobServiceClient(
-    `https://${account}.blob.core.windows.net`,
-    sharedKeyCredential,
-  );
+  const blobServiceClient = new BlobServiceClient(getStorageUrl(), sharedKeyCredential);
   const containerClient = blobServiceClient.getContainerClient(
     logContainerName,
   );
@@ -264,7 +283,7 @@ const parseAzureLogEntries = (
   const re = new RegExp(pattern);
   for (const logName of logList) {
     const matches = logName.match(re);
-    if (matches && matches.groups.index) {
+    if (isLogName(logName) && matches && matches.groups.index) {
       const logIndex = logList.length - Number(matches.groups.index) - 1;
       locations.push({
         name: logIndex === 0 ? logType : `${logType}.${logIndex}`,

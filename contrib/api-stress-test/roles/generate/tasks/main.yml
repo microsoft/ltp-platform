@@ -10,9 +10,11 @@
     recurse: true
 
 - name: Generate template files in base_dir
+  no_log: true
   template:
     src: "{{ item }}"
     dest: "{{ base_dir }}/{{ item }}"
+    mode: '0600'
   with_items:
     - layout.yaml
     - services-configuration.yaml

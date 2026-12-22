@@ -100,15 +100,8 @@ class CoPilotConversation:
         elif _is_question:
             user_id, conv_id = self._extract_user_and_conv_id(question_msg_info)
             # Authenticate only for user question
-            if not self.auth_manager.is_authenticated(username):
-                logger.info(f'User {username} not authenticated, attempting to authenticate...')
-                self.auth_manager.set_authenticate_state(username, rest_token)
-                if not self.auth_manager.is_authenticated(username):
-                    logger.error(f'User {username} failed authentication twice. Aborting operation.')
-                    result = self._handle_authenticate_failure(user_id, conv_id)
-                else:
-                    logger.info(f'User {username} authenticated successfully.')
-                    result = self._handle_user_question(user_id, conv_id, user_prompt, skip_summary, debugging, question_msg_info)
+            if not self.auth_manager.authorize_question(username, rest_token):
+                result = self._handle_authenticate_failure(user_id, conv_id)
             else:
                 logger.info(f'User {username} authenticated successfully.')
                 result = self._handle_user_question(user_id, conv_id, user_prompt, skip_summary, debugging, question_msg_info)

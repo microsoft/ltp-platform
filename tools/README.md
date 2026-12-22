@@ -109,28 +109,41 @@ a push; these scripts do not lock shared images, progress or manifests.
 
 ### Push Cilium images
 
-Requires Python 3 with PyYAML, Azure CLI with ACR login permission, and all three
+The default push requires Python 3 with PyYAML, Azure CLI with ACR login permission, and all four
 local images: `cilium-agent:latest`, `cilium-operator:latest`,
-`cilium-envoy:latest`.
+`cilium-envoy:latest`, `cilium-certgen:latest`.
 
 ```bash
-# Publish using the date already in contrib/aks/k8s-deploy/cilium.yaml.
+# Publish all four using each group's date in contrib/aks/k8s-deploy/cilium.yaml.
 src/cilium/build/push.sh -c <config-dir>
 
-# Publish with an explicit date.
+# Publish all four with the same explicit date.
 src/cilium/build/push.sh -c <config-dir> -d 20261015
 tools/build_and_push_images.sh push -c <config-dir> --cilium-date 20261015
 ```
+
+To rebuild just certgen and preview the complete publication without pushing:
+
+```bash
+build/pai_build.py build -c <config-dir> -s cilium -i cilium-certgen -n
+src/cilium/build/push.sh -c <config-dir> --plan-json
+```
+
+Both standalone and batch publication preflight all four local images before
+login and publish them together. Batch resume skips only a matching four-image
+record, never an older three-image record. `--cilium-date` overrides all four
+dates in batch mode. A single manifest confirmation follows all four pushes.
 
 The ACR domain comes from the configuration; the image namespace defaults to
 `cilium`. For standalone pushes, use `-n <namespace>` to override it or
 `-n @config` to use the configured namespace.
 
-All three destination tags use `<version>-<YYYYMMDD>`. Versions come from the
+All four destination tags use `<version>-<YYYYMMDD>`. Versions come from the
 Dockerfiles, with a trailing 40-character lowercase hexadecimal Git hash
-removed for all three images. Agent and Operator versions must match before
-hash removal; Envoy uses its own version. Without an explicit date, the helper
-uses the consistent date in the manifest, not today's date.
+removed. Agent and Operator versions must match before hash removal; Envoy
+and certgen use their own versions. Without an explicit date, the network
+images share one manifest date and certgen uses its own. Dates must agree
+within each group, not across groups.
 **Reusing a version and date replaces the existing tag**, including when the
 source commit changes.
 
@@ -179,8 +192,10 @@ Internal storage is stop-only.
 | `--timeout SECONDS` | Per-command timeout; positive number, default 300 |
 
 **`--with-cilium` is disruptive:** it deletes the entire
-`contrib/aks/k8s-deploy/cilium.yaml` manifest, including its Namespace, Secrets
-and RBAC, before applying it again. There is no automatic rollback.
+`contrib/aks/k8s-deploy/cilium.yaml` manifest, including the `cilium-secrets`
+namespace and RBAC, before applying it again. Generated Hubble Secrets live
+in `kube-system` outside the manifest and survive. There is no automatic rollback.
+Complete the [Hubble migration](#hubble-mtls) before using this option on an old cluster.
 
 On failure, fix the cause and rerun with the same cluster name to resume the
 saved plan. Completed commands are skipped; omitted optional flags inherit
@@ -189,5 +204,67 @@ plan. Progress is stored under the common Git directory's `ltp-service-update/`;
 do not delete it to bypass recovery errors. A still-running previous operation
 or a destructive delete with an unknown outcome requires recovery before retry.
 
-Success means lifecycle commands exited with zero; the updater does not check
-Pod readiness or application health. Check the deployment after the run.
+The Cilium apply step also waits for the certificate bootstrap Job. A failed
+wait is retried on resume without repeating delete/apply. Other lifecycle
+commands require exit zero only; check rollout and application health separately.
+
+### Hubble mTLS
+
+**Before deployment**, publish [all four Cilium images](#push-cilium-images)
+and verify that eligible Linux nodes can pull it before CNI starts. The Dockerfile
+downloads the [v0.4.13 source](https://github.com/cilium/certgen/tree/v0.4.13)
+archive, refreshes vendor for `golang.org/x/net` v0.64.0 and builds
+with Go 1.27.5. The scratch image runs as 65532:65532 with a read-only root
+filesystem. This is a native-platform build, not the upstream multi-platform
+index. Verify architecture coverage and the published digest in ACR; do not
+reuse the upstream digest. Use a fresh date for new builds.
+Bootstrap needs a schedulable Linux node, host
+network access to the API service via kube-proxy, and permission to run the
+namespaced Job and RBAC. Kubernetes cannot restrict Secret creation by name;
+restrict who can run pods as `hubble-generate-certs` or modify its ConfigMap.
+
+New clusters still use `kubectl apply -f contrib/aks/k8s-deploy/cilium.yaml`.
+The agent requires its projected TLS Secret. Applying is asynchronous:
+verify Job completion and rollout as below. AKS waits after installing kube-proxy.
+
+**Existing clusters:** treat both historical keys as compromised. Do not use
+the old manifest for rollback. Inventory external Hubble clients and any
+other users of the old CA. Schedule a coordinated cutover; clients trusting
+only the old CA will disconnect. First verify the two `-v2` names are unused
+on first migration (or already provisioned by this process). Stage issuance
+without changing running agents:
+
+```bash
+manifest=contrib/aks/k8s-deploy/cilium.yaml
+kubectl apply -f "$manifest" -l app.kubernetes.io/name=hubble-certgen
+kubectl -n kube-system wait --for=condition=complete job/hubble-certgen-bootstrap --timeout=15m
+kubectl -n kube-system get secret hubble-ca-v2 hubble-server-certs-v2 -o name
+```
+
+Stop on any failure. Provision replacement client identities and trust via
+your approved PKI process; never distribute the CA private key. This manifest
+does not deploy Relay. Switch agents and confirm all nodes have rolled:
+
+```bash
+kubectl apply -f "$manifest"
+kubectl -n kube-system rollout status ds/cilium --timeout=15m
+```
+
+Verify Hubble with the new client credentials. Remove old trust from every
+consumer, rotate other credentials signed by the old CA, then retire the
+legacy Secrets only after verifying no other workloads depend on them:
+
+```bash
+kubectl -n kube-system delete secret cilium-ca hubble-server-certs --ignore-not-found
+```
+
+Repeated apply leaves the completed Job alone. Recreating the Job reuses
+`hubble-ca-v2` and issues a fresh leaf. Monitor Job failures and the
+`hubble-certgen` CronJob's last successful run (monthly renewal, 90-day
+leaf, [hot reload](https://docs.cilium.io/en/stable/observability/hubble/configuration/tls/)).
+Plan a new versioned CA/leaf cutover **before day 1005** of the 1095-day CA;
+renewal refuses to outlive it. A missing CA requires incident recovery, not
+blind reapplication: restore it securely or coordinate a fresh trust cutover.
+For a failed bootstrap, missing leaf, or immutable Job template change, fix
+the cause, verify CA continuity, delete only `job/hubble-certgen-bootstrap`
+in `kube-system`, repeat the staged apply and wait, then resume the updater.

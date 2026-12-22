@@ -9,7 +9,7 @@ import sys
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "../"))
 
-from ltp_storage.data_schema.node_action import NodeActionClient
+from ltp_kusto_sdk.features.node_action.client import NodeActionClient
 from ltp_storage.data_schema.node_action import NodeAction
 from ltp_kusto_sdk.utils.node_util import Node
 
@@ -239,7 +239,11 @@ class TestNodeActionClient:
         )
 
         query = mock_kusto_client.execute_command.call_args[0][0]
-        assert f"Endpoint == '{TEST_ENDPOINT}'" in query
+        assert "Endpoint == p_endpoint" in query
+        parameters = mock_kusto_client.execute_command.call_args.kwargs["parameters"]
+        assert parameters == dict(p_endpoint=TEST_ENDPOINT, p_node="test-node",
+                                  p_start=start_time.isoformat(), p_end=end_time.isoformat())
+        assert all(value not in query for value in parameters.values())
 
     def test_get_node_actions_empty_result(self, client, mock_kusto_client):
         """Test get_node_actions method with no results"""
@@ -299,12 +303,12 @@ class TestNodeActionClient:
         query = mock_kusto_client.execute_command.call_args[0][0]
         assert "let endpoint = 'test''wcu';" in query
 
-    def test_validate_action_format(self, client):
+    def test_validate_action_format(self):
         """Test action format validation"""
         # Valid action formats
-        assert client.is_valid_action("available-cordoned")
+        assert NodeAction.is_valid_action("available-cordoned")
 
         # Invalid action formats
-        assert not client.is_valid_action("InvalidAction")
-        assert not client.is_valid_action("Cordoned")
-        assert not client.is_valid_action("available")
+        assert not NodeAction.is_valid_action("InvalidAction")
+        assert not NodeAction.is_valid_action("Cordoned")
+        assert not NodeAction.is_valid_action("available")
