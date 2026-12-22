@@ -77,7 +77,6 @@ const getLogListFromLogManager = async (
   if (
     typeof nodeIp !== 'string' ||
     !isIPv4(nodeIp) ||
-    (machine && machine.hostip && machine.hostip !== nodeIp) ||
     !/^[1-9]\d{0,4}$/.test(port) ||
     Number(port) > 65535
   ) {
@@ -85,8 +84,8 @@ const getLogListFromLogManager = async (
     throw NoTaskLogErr;
   }
 
-  // Autoscaled nodes may not be present in the static layout.
-  if (!machine?.hostip) {
+  // The layout may omit autoscaled nodes or use a separate SSH address.
+  if (machine?.hostip !== nodeIp) {
     const nodes = await kubernetes.getNodes();
     const known = nodes.items.some(
       (node) =>

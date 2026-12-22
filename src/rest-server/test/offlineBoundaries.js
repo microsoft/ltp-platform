@@ -175,7 +175,7 @@ test('OIDC binds state to its initiating browser before token exchange', async (
   assert.equal(exchanges.length, 2);
 });
 
-test('log manager uses the configured node fallback and never follows redirects', async () => {
+test('log manager validates alternate node addresses and never follows redirects', async () => {
   const calls = [];
   const attempt = { attemptId: 0, containerNodeName: 'worker' };
   const record = async (url, options) => {
@@ -186,12 +186,9 @@ test('log manager uses the configured node fallback and never follows redirects'
     '@pai/config/launcher': { logServer: 'log_manager', logManagerPort: '8080' },
     '@pai/config/paiConfig': { machineList: [{ nodename: 'worker', hostip: '192.0.2.1' }] },
     '@pai/models/kubernetes/kubernetes': {
-      getNodes: async () => ({
-        items: [{
-          metadata: { name: 'dynamic' },
-          status: { addresses: [{ type: 'InternalIP', address: '192.0.2.3' }] },
-        }],
-      }),
+      getNodes: async () => {
+        throw new Error('Node lookup unavailable');
+      },
     },
     '@pai/models/v2/task': { get: async () => ({ data: { attempts: [attempt] } }) },
     '@pai/models/v2/utils/name': { encodeName: (name) => name },
@@ -209,11 +206,41 @@ test('log manager uses the configured node fallback and never follows redirects'
     ['http://192.0.2.1:8080/api/v1/tokens', 0],
     ['http://192.0.2.1:8080/api/v1/logs', 0],
   ]);
-  for (const ip of ['worker.example', '192.0.2.2']) {
+  calls.length = 0;
+  attempt.containerIp = '192.0.2.1';
+  await list();
+  assert.equal(calls.length, 2);
+  calls.length = 0;
+  attempt.containerIp = '192.0.2.4';
+  await assert.rejects(list(), /Node lookup unavailable/);
+  mocks['@pai/models/kubernetes/kubernetes'].getNodes = async () => ({
+    items: [
+      {
+        metadata: { name: 'worker' },
+        status: {
+          addresses: [
+            { type: 'InternalIP', address: '192.0.2.4' },
+            { type: 'ExternalIP', address: '192.0.2.2' },
+          ],
+        },
+      },
+      {
+        metadata: { name: 'dynamic' },
+        status: { addresses: [{ type: 'InternalIP', address: '192.0.2.3' }] },
+      },
+    ],
+  });
+  for (const ip of ['worker.example', '192.0.2.2', '192.0.2.3']) {
     attempt.containerIp = ip;
     await assert.rejects(list(), { code: 'NoTaskLogError' });
   }
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 0);
+  attempt.containerIp = '192.0.2.4';
+  await list();
+  assert.deepEqual(calls, [
+    ['http://192.0.2.4:8080/api/v1/tokens', 0],
+    ['http://192.0.2.4:8080/api/v1/logs', 0],
+  ]);
   attempt.containerNodeName = 'dynamic';
   await assert.rejects(list(), { code: 'NoTaskLogError' });
   attempt.containerIp = '192.0.2.3';
