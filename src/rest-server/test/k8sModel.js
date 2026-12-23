@@ -1,7 +1,6 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT license.
 
-const chai = require('chai');
 const nockUtils = require('./utils/nock');
 const k8sModel = require('@pai/models/kubernetes/kubernetes');
 

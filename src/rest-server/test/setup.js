@@ -49,8 +49,8 @@ const jwt = require('jsonwebtoken');
 const mustache = require('mustache');
 const nock = require('nock');
 const chai = require('chai');
-const chaiAsPromised = require('chai-as-promised');
-const chaiHttp = require('chai-http');
+const chaiAsPromised = require('chai-as-promised').default;
+const { default: chaiHttp, request } = require('chai-http');
 
 chai.use(chaiHttp);
 chai.use(chaiAsPromised);
@@ -68,7 +68,8 @@ before(function (done) {
 global.jwt = jwt;
 global.mustache = mustache;
 global.nock = nock;
-global.chai = chai;
+// chai-http 5 exposes request.execute instead of a callable request.
+global.chai = { ...chai, request: request.execute };
 global.assert = chai.assert;
 global.expect = chai.expect;
 global.should = chai.should;

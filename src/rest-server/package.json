@@ -85,6 +85,8 @@
     "minimatch": "11.0.10",
     "glob": "14.0.6",
     "cross-spawn": "^7.1.0",
+    "eslint/ajv": "6.15.0",
+    "@eslint/eslintrc/ajv": "6.15.0",
     "ajv": "^8.18.0",
     "fast-xml-parser": "^5.12.0",
     "form-data": "^4.0.6",
@@ -120,7 +122,7 @@
     "preinstall": "npx ncp ../database-controller/sdk openpaidbsdk || echo skip copying openpaidbsdk",
     "postinstall": "node -e \"require('node:fs').rmSync('openpaidbsdk', { recursive: true, force: true })\"",
     "start": "node index.js",
-    "test": "npm run lint && nyc npm run mocha",
+    "test": "node scripts/test.js",
     "test:oidc": "mocha --require module-alias/register --timeout 5000 test/oidcRedirect.js test/oidcCredential.js"
   },
   "devDependencies": {
@@ -134,7 +136,9 @@
     "eslint-plugin-prettier": "~5.4.0",
     "eslint-plugin-promise": "^7.2.1",
     "eslint-plugin-standard": "^5.0.0",
+    "globals": "^17.14.0",
     "mocha": "~11.4.0",
+    "neostandard": "^0.14.2",
     "nock": "~14.0.4",
     "nyc": "^18.0.0",
     "prettier": "~3.5.3"
