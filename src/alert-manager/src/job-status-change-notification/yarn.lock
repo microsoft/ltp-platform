@@ -190,9 +190,9 @@ __metadata:
   linkType: hard
 
 "@isaacs/nonrecursive-glob-match@npm:^1.1.0":
-  version: 1.1.0
-  resolution: "@isaacs/nonrecursive-glob-match@npm:1.1.0"
-  checksum: 10c0/89f8535f3d8147649360de992f58fba2b0e97b687e18cdc16c5b34a6c52afff4f474d05c5a0b6411708614f368cf19c41b037d3a1c6c6821e02aee967d888e98
+  version: 1.1.15
+  resolution: "@isaacs/nonrecursive-glob-match@npm:1.1.15"
+  checksum: 10c0/b6f8d858ac06ab85504438b9e89f0c88491487719a2a83e0157bff9dc539a6958fa1b4e63c7c9b385263a7d839bb416bfed6f7154df632aaecdce64f8ae9d7c8
   languageName: node
   linkType: hard
 
@@ -1967,11 +1967,11 @@ __metadata:
 
 "openpaidbsdk@file:./openpaidbsdk::locator=job-status-change-notification%40workspace%3A.":
   version: 1.0.2
-  resolution: "openpaidbsdk@file:./openpaidbsdk#./openpaidbsdk::hash=b98675&locator=job-status-change-notification%40workspace%3A."
+  resolution: "openpaidbsdk@file:./openpaidbsdk#./openpaidbsdk::hash=ac2b9c&locator=job-status-change-notification%40workspace%3A."
   dependencies:
     pg: "npm:^8.15.6"
     sequelize: "npm:6.37.8"
-  checksum: 10c0/53f41fad78bfb77d374b10f54911d0eca68574f84aa6c9c0e2efdea4dfbe5000680facabedceb5804c1e82387f44564a8e130116d5235ca9f7b20060ffe7cb71
+  checksum: 10c0/7f7913e37ab0e45e45677f4a8665f0dd9823390bed47dcf6ff56a182dc51ac56006a9608aaf09a8a6496a1e3c83d0d0ed7d69137c36bd982ca1f1939f61a17f7
   languageName: node
   linkType: hard
 
